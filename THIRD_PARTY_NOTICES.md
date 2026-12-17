@@ -20,6 +20,7 @@ The following third-party components are not relicensed by this repository.
   lockfile.
 - **Flask, Werkzeug, requests, cryptography, qrcode, json-repair** — respective
   authors and contributors; referenced via `requirements.txt`.
+- **Gunicorn** — respective authors and contributors; optional Linux production
+  WSGI server, referenced via `requirements.txt`.
 
 Third-party names, APIs, and service marks remain the property of their owners.
-

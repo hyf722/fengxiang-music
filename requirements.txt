@@ -4,6 +4,8 @@ requests>=2.31
 cryptography>=42
 qrcode>=7.4
 json-repair>=0.30
+# Production WSGI server (Linux deployments; optional on Windows dev machines)
+gunicorn>=22.0; sys_platform != "win32"
 
 # NOTE: the server also imports the upstream `musicdl` package. It is NOT
 # vendored in this repository because it uses PolyForm Noncommercial 1.0.0.

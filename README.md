@@ -1,6 +1,19 @@
 # 蜂享音乐（Fengxiang Music）
 
-一个多端音乐播放器项目：Flask 后端 + Vue 3 Web 端、.NET 8 WPF Windows 客户端、Kotlin / Jetpack Compose Android 原生客户端。
+一个**多端音乐播放器**开源项目：同一套 Flask 后端 API，驱动 Vue 3 Web 端、.NET 8 WPF Windows 客户端和 Kotlin / Jetpack Compose Android 原生客户端。
+
+![Fengxiang Music logo](player/web/public/logo-192.png)
+
+## 它能做什么
+
+- **搜索与播放**：多源并发搜索、分页/更多结果、无损与 SQ 标记、播放队列、切歌与进度控制。
+- **账号与收藏**：登录/邀请码注册、服务端收藏同步、历史与本地歌单同步。
+- **平台歌单**：扫码绑定支持的平台账号，读取歌单并把曲目匹配到可用音源（不同平台接口可用性取决于第三方服务与合规授权）。
+- **下载与缓存**：下载任务、服务器缓存音频，Web/移动/桌面端共享登录态。
+- **多端体验**：响应式 Web 与 PWA、Windows 原生 WPF/LibVLC 播放器、Android Compose/Media3 原生播放器。
+- **可配置连接**：客户端可连接你自行部署的服务端，默认值均为本地示例，不包含任何私钥或生产地址。
+
+> 详细功能列表与已知限制以各端源码和项目 Issues 为准；第三方平台接口可能变化，使用时请遵守平台条款与内容版权。
 
 > 本项目仅供学习、研究和自有合法内容管理使用。音乐内容、平台账号与第三方接口的权利归各自权利人所有；请遵守所在地法律及各平台的服务条款，不要用它抓取、传播或商业使用未获授权的内容。
 
@@ -41,7 +54,7 @@ python player\app.py --port 8765
 
 浏览器打开 `http://127.0.0.1:8765/`，按页面提示登录或使用邀请码注册。
 
-> 服务端还依赖上游 `musicdl` 项目。由于其许可证为 PolyForm Noncommercial，本仓库不重新分发其源码或二进制，请按照 `THIRD_PARTY_NOTICES.md` 的说明自行获取并遵守许可证。按需补齐 `musicdl` 后，再安装 `requirements.txt` 中列出的其他依赖。
+> 服务端还依赖上游 `musicdl` 项目。由于其许可证为 PolyForm Noncommercial，本仓库不重新分发其源码或二进制，请按照 `THIRD_PARTY_NOTICES.md` 的说明自行获取到项目根目录的 `musicdl/`，并按上游要求安装它自己的依赖、遵守许可证。按需补齐 `musicdl` 后，再安装 `requirements.txt` 中列出的其他依赖。也可参考 `.env.example` 在进程管理器中设置服务端变量（应用不会自动读取 `.env` 文件）。
 
 ### 2. Windows 原生客户端
 
@@ -95,6 +108,10 @@ cd ..\player\web; pnpm run build
 ```
 
 私有部署记录、账号数据、验收日志和内部服务器配置不随本开源仓库发布。
+
+## 部署到服务器
+
+生产部署（Python 虚拟环境、Gunicorn、systemd、Nginx 反向代理与 HTTPS、防火墙/备份、Windows 发布包和 Android 签名）请见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。文章中的域名、邮箱、路径和邀请码全部是占位符，请替换成你自己的配置，且不要提交到 Git。
 
 ## 许可证
 
