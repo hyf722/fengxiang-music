@@ -1,0 +1,23 @@
+{
+  "name": "蜂享音乐 · 多源无损播放器",
+  "short_name": "蜂享音乐",
+  "description": "多音源聚合，不需要会员也能听无损。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "lang": "zh-CN",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/logo-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "搜索", "url": "/?view=search", "icons": [{ "src": "/logo-192.png", "sizes": "192x192" }] },
+    { "name": "我喜欢", "url": "/?view=favorite", "icons": [{ "src": "/logo-192.png", "sizes": "192x192" }] }
+  ]
+}

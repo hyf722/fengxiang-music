@@ -1,0 +1,220 @@
+/* ==========================================================================
+   蜂享音乐 · 设计令牌
+   —— 直接取自汽水音乐客户端 bundle（app.asar / main.asar）实测值：
+        #121212 页面底   #262626 侧边栏   #00cb64 品牌绿
+        #0df283 / #54dd00 / #96eea3 绿色变体   #fe2c55 抖音红
+      --color-base-1..8 是运行时按封面抽色的，不属于固定配色，这里不复刻。
+   ========================================================================== */
+:root {
+  /* 品牌绿：汽水的 --theme-color。亮度高，填充上的文字用深色 --on-brand */
+  --brand: #00cb64;
+  --brand-hover: #0df283;
+  --brand-deep: #00a854;
+  --brand-soft: rgba(0, 203, 100, 0.14);
+  --brand-soft-2: rgba(0, 203, 100, 0.26);
+  --brand-grad: linear-gradient(135deg, #0df283 0%, #00cb64 100%);
+  /* 亮绿底上的前景色：白字对比度只有 2.1:1，必须用深色 */
+  --on-brand: #04150c;
+
+  /* 背景层级：越亮越靠前（汽水用 #121212 页面 + #262626 侧栏） */
+  --bg-root: #121212;
+  --bg-panel: #1c1c1c;
+  --bg-sidebar: #171717;
+  --bg-player: #191919;
+  --bg-hover: #262626;
+  --bg-active: #2e2e2e;
+  --bg-sunken: #0a0a0a;
+
+  /* 文本四级 */
+  --text-1: #ffffff;
+  --text-2: #d9d9d9;
+  --text-3: #a6a6a6;
+  --text-4: #7a7a7a;
+  --text-5: #525252;
+
+  /* 描边与分割 */
+  --line: #2b2b2b;
+  --line-soft: #232323;
+  --line-strong: #383838;
+
+  /* 功能色 */
+  --flac: #ffc65c;      /* 深色底上暖金最清楚 */
+  --ok: #00cb64;
+  --danger: #fe2c55;    /* 抖音红 */
+
+  /* 尺寸 */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --sidebar-w: 208px;
+  --player-h: 80px;
+  /* 移动端：迷你播放条 + 底部标签栏 */
+  --mobile-player-h: 60px;
+  --tabbar-h: 54px;
+
+  /* 字体 */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+    'Segoe UI', Roboto, 'Hiragino Sans GB', 'Noto Sans SC', sans-serif;
+  --font-num: 'DIN Alternate', 'Helvetica Neue', Arial, sans-serif;
+
+  /* 阴影：深色下靠更深的黑 + 细描边 */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.65);
+
+  --ease: cubic-bezier(0.24, 0.8, 0.3, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--text-2);
+  background: var(--bg-root);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  /* iOS：长按不弹系统的「拷贝/查询」菜单，拖到边界也不要把整个页面拖出白边 */
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+a { color: inherit; text-decoration: none; }
+button {
+  font-family: inherit;
+  /* 禁掉双击缩放：iOS 上连点两下不会再把页面放大 */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 滚动条：Chrome 一旦被 ::-webkit-scrollbar 接管，两端仍会画默认箭头按钮，
+   必须显式关掉；thumb 用 border + background-clip 做内缩，视觉更细 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: #4f4f4f; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+::selection { background: var(--brand-soft-2); color: #fff; }
+
+/* 胶囊按钮 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease);
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--brand); color: var(--brand); }
+.btn--primary {
+  background: var(--brand-grad);
+  border-color: transparent;
+  color: var(--on-brand);
+  font-weight: 500;
+}
+.btn--primary:hover { filter: brightness(1.08); border-color: transparent; color: var(--on-brand); }
+.btn--ghost { border-color: transparent; background: transparent; color: var(--text-3); }
+.btn--ghost:hover { background: var(--bg-hover); color: var(--text-1); }
+.btn--sm { height: 26px; padding: 0 12px; font-size: 12px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+/* 图标按钮 */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.icon-btn:hover { color: var(--brand); background: var(--brand-soft); }
+.icon-btn.is-on { color: var(--brand); background: var(--brand-soft); }
+
+/* 无损标签 */
+.tag-flac {
+  display: inline-block;
+  padding: 0 4px;
+  height: 15px;
+  line-height: 15px;
+  font-size: 10px;
+  font-style: italic;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: var(--flac);
+  letter-spacing: 0.02em;
+}
+.tag-src {
+  display: inline-block;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  font-size: 10px;
+  border-radius: 2px;
+  color: var(--text-4);
+  background: var(--bg-hover);
+  border: 1px solid var(--line);
+}
+
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 列表表头统一样式 */
+.list-head {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  font-size: 12px;
+  color: var(--text-4);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 输入框在深色下的统一观感（各组件只改语义色，这里兜底） */
+input,
+textarea,
+select {
+  color: var(--text-1);
+  background: transparent;
+}
+input::placeholder,
+textarea::placeholder { color: var(--text-4); }
+
+/* ---------------------------------------------------------------- 移动端弹窗
+   各个弹窗（设置 / 快捷键 / 版本 / 导入 / 绑定账号）在自己的 scoped 样式里
+   写死了 480-660px 的宽度，手机上会整块顶到屏幕外，里面的文字看着像被吞掉半句。
+   这里统一收口：窄屏一律缩到屏幕宽度以内，并允许纵向滚动。
+   scoped 样式带 [data-v-xxx] 属性，选择器权重更高，所以这里得用 !important。 */
+@media (max-width: 768px) {
+  .panel,
+  .dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100vh - 96px) !important;
+    /* iOS Safari 的 100vh 包含工具栏，弹窗会被裁掉一截；dvh 跟着可视区走 */
+    max-height: calc(100dvh - 96px) !important;
+    overflow-y: auto;
+  }
+}

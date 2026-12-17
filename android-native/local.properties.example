@@ -1,0 +1,11 @@
+# Copy to local.properties for local Android builds (never commit local.properties).
+# Use forward slashes or escaped backslashes on Windows.
+sdk.dir=/path/to/Android/Sdk
+
+# Optional release signing. Use environment variables instead of plain text if possible:
+#   SHIYIN_STORE_FILE / SHIYIN_STORE_PASSWORD / SHIYIN_KEY_PASSWORD / SHIYIN_KEY_ALIAS
+# These example fields are intentionally empty; do not reuse anyone else's keystore.
+shiyin.storeFile=/path/to/your-release.keystore
+shiyin.keyAlias=your-key-alias
+shiyin.storePassword=
+shiyin.keyPassword=

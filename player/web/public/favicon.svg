@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="蜂享音乐">
+  <defs>
+    <linearGradient id="fv" x1="0.90" y1="0.10" x2="0.10" y2="0.90">
+      <stop offset="0" stop-color="#dcf24a"/>
+      <stop offset="0.45" stop-color="#5eeb55"/>
+      <stop offset="1" stop-color="#00dcc0"/>
+    </linearGradient>
+    <clipPath id="fc">
+      <path d="M16 7 L23.79 11.5 L23.79 20.5 L16 25 L8.21 20.5 L8.21 11.5 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="#0b0b0b"/>
+  <g clip-path="url(#fc)">
+    <path d="M16 7 L23.79 11.5 L23.79 20.5 L16 25 L8.21 20.5 L8.21 11.5 Z" fill="url(#fv)"/>
+    <g fill="#0b0b0b" transform="rotate(-11 16 16)">
+      <rect x="4" y="15.1" width="24" height="1.8"/>
+      <rect x="4" y="18.4" width="24" height="1.8"/>
+    </g>
+  </g>
+</svg>

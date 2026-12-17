@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜂享音乐">
+  <defs>
+    <!-- 渐变范围压到字形实际覆盖的区间，否则整块只剩中间的绿 -->
+    <linearGradient id="hx" x1="0.90" y1="0.10" x2="0.10" y2="0.90">
+      <stop offset="0" stop-color="#dcf24a"/>
+      <stop offset="0.45" stop-color="#5eeb55"/>
+      <stop offset="1" stop-color="#00dcc0"/>
+    </linearGradient>
+    <clipPath id="cell">
+      <path d="M32 14 L47.59 23 L47.59 41 L32 50 L16.41 41 L16.41 23 Z"/>
+    </clipPath>
+  </defs>
+
+  <rect width="64" height="64" rx="14" fill="#0b0b0b"/>
+
+  <g clip-path="url(#cell)">
+    <path d="M32 14 L47.59 23 L47.59 41 L32 50 L16.41 41 L16.41 23 Z" fill="url(#hx)"/>
+    <!-- 两道斜切：蜂腹条纹 + 汽水那种「切一刀」的动势 -->
+    <g fill="#0b0b0b" transform="rotate(-11 32 32)">
+      <rect x="8" y="30.6" width="48" height="3.2"/>
+      <rect x="8" y="36.9" width="48" height="3.2"/>
+    </g>
+  </g>
+</svg>

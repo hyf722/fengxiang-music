@@ -1,0 +1,11 @@
+# Server-side Python dependencies (Python 3.11+)
+Flask>=3.0
+requests>=2.31
+cryptography>=42
+qrcode>=7.4
+json-repair>=0.30
+
+# NOTE: the server also imports the upstream `musicdl` package. It is NOT
+# vendored in this repository because it uses PolyForm Noncommercial 1.0.0.
+# Install it separately from its upstream project and follow its license.
+# musicdl

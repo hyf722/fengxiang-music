@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 自己画界面，主题只负责窗口背景和状态栏 -->
+    <style name="Theme.Shiyin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121212</item>
+        <item name="android:statusBarColor">#121212</item>
+        <item name="android:navigationBarColor">#191919</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

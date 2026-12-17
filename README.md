@@ -1,0 +1,105 @@
+# 蜂享音乐（Fengxiang Music）
+
+一个多端音乐播放器项目：Flask 后端 + Vue 3 Web 端、.NET 8 WPF Windows 客户端、Kotlin / Jetpack Compose Android 原生客户端。
+
+> 本项目仅供学习、研究和自有合法内容管理使用。音乐内容、平台账号与第三方接口的权利归各自权利人所有；请遵守所在地法律及各平台的服务条款，不要用它抓取、传播或商业使用未获授权的内容。
+
+## 目录
+
+```
+player/                    Flask API + Vue 3 Web 前端
+  app.py                   服务端入口与 API
+  web/                     Vue 3 + Vite 前端源码
+    src/                   页面、组件、composables 与接口封装
+    public/                PWA 图标与 manifest
+    electron/              Electron 桌面壳源码
+    src-tauri/             可选 Tauri 桌面壳源码
+pc-native/                 Windows 原生客户端（.NET 8 + WPF + LibVLCSharp）
+  FengxiangMusic.Pc/       主程序
+  FengxiangMusic.Pc.Tests/ xUnit 单元测试
+android-native/            Android 原生客户端（Kotlin + Compose，2.3.0）
+```
+
+## 本地运行
+
+### 1. 服务端与 Web 端
+
+需要 Python 3.11+、Node.js 18+、pnpm。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+cd player\web
+pnpm install
+pnpm run build          # 输出到 player\dist
+cd ..\..
+
+python player\app.py --port 8765
+```
+
+浏览器打开 `http://127.0.0.1:8765/`，按页面提示登录或使用邀请码注册。
+
+> 服务端还依赖上游 `musicdl` 项目。由于其许可证为 PolyForm Noncommercial，本仓库不重新分发其源码或二进制，请按照 `THIRD_PARTY_NOTICES.md` 的说明自行获取并遵守许可证。按需补齐 `musicdl` 后，再安装 `requirements.txt` 中列出的其他依赖。
+
+### 2. Windows 原生客户端
+
+需要 .NET 8 SDK；运行或发布时还需要 Windows x64 的 LibVLC 原生库（由 NuGet 包 `VideoLAN.LibVLC.Windows` 提供）。
+
+```powershell
+dotnet build pc-native\FengxiangMusic.sln -c Debug
+dotnet test pc-native\FengxiangMusic.sln -c Debug
+.\pc-native\publish.ps1
+```
+
+默认服务器地址是 `http://127.0.0.1:8765/`。连接其他服务时使用启动参数：
+
+```powershell
+.\FengxiangMusic.Pc.exe --base-url=https://your-music-server.example/
+```
+
+也可通过环境变量 `FENGXIANG_BASE_URL` 覆盖。应用使用 DPAPI 保护登录 Cookie；本地数据默认写入用户目录的 `FengxiangMusic` 文件夹，设置 `FENGXIANG_DATA_DIR` 可改位置。
+
+### 3. Android 原生客户端
+
+需要 JDK 17、Android SDK 34、Gradle 8.7。仓库不包含 `local.properties`、签名密钥或 APK：
+
+```powershell
+copy android-native\local.properties.example android-native\local.properties
+# 编辑 local.properties 中的 sdk.dir
+cd android-native
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+
+Debug 包默认允许在局域网使用 HTTP 调试；正式包只允许 HTTPS。运行时可在登录页的服务器地址入口填写你自己的服务地址。该默认地址是占位符 `https://music.example.com`，不是可用服务。
+
+## 配置与密钥
+
+本仓库是纯源码导出，不包含以下运行时内容（均已由 `.gitignore` 排除）：
+
+- 服务端的 `.sessions.json`、`.users.json`、`.favorites.json`、`.playlists.json`、`.matches.json` 以及下载/输出目录；
+- 任何 `.env`、Cookie、访问令牌、私钥、证书、APK、exe、日志、数据库或构建产物；
+- Android 的 `local.properties`、签名密钥（keystore）与密码；
+- 本机绝对路径与个人服务器地址。
+
+自己部署时，请在自己的环境或密钥管理系统中填写域名、TLS 证书、邀请码和 API 凭据，不要提交到 Git。配置示例见 `.env.example` 与 `android-native/local.properties.example`。
+
+## 测试
+
+```powershell
+dotnet test pc-native\FengxiangMusic.sln -c Debug
+cd android-native; gradle testDebugUnitTest
+cd ..\player\web; pnpm run build
+```
+
+私有部署记录、账号数据、验收日志和内部服务器配置不随本开源仓库发布。
+
+## 许可证
+
+本项目自有代码采用 [MIT License](LICENSE)。第三方依赖和 `musicdl` 的许可证各自独立，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 安全
+
+如果你发现密钥泄漏或安全问题，请不要在公开 Issue 中贴出利用细节，按 [SECURITY.md](SECURITY.md) 的方式私下报告。
