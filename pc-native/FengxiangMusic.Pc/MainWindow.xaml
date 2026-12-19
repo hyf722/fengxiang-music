@@ -227,7 +227,7 @@
                     <TextBlock Grid.Column="0" Text="▶" Foreground="{StaticResource BrandBrush}" VerticalAlignment="Center" FontSize="10"/>
                     <TextBlock Grid.Column="1" Text="♡" Foreground="{StaticResource Text4Brush}" VerticalAlignment="Center" FontSize="13"/>
                     <TextBlock Grid.Column="2" Text="{Binding Title}" Foreground="{StaticResource TextBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="3" Text="{Binding Artists}" Foreground="{StaticResource Text3Brush}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                    <TextBlock Grid.Column="3" Text="{Binding ArtistsWithQuality}" Foreground="{StaticResource Text3Brush}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
                     <TextBlock Grid.Column="4" Text="{Binding Album}" Foreground="{StaticResource Text3Brush}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
                     <TextBlock Grid.Column="5" Text="{Binding DisplayDuration}" Foreground="{StaticResource Text3Brush}" FontSize="11" VerticalAlignment="Center"/>
                     <Button Grid.Column="6" Style="{StaticResource IconButton}" Content="⇩" Foreground="{StaticResource Text4Brush}" FontSize="12" Padding="2"
@@ -787,7 +787,11 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsSettings, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
                                 <TextBlock Text="设置" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,4,0,0"/>
-                                <TextBlock Text="桌面行为" Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,17,0,6"/>
+                                <TextBlock Text="搜索与匹配" Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,17,0,6"/>
+                                <TextBlock Text="音质偏好" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,0,0,4"/>
+                                <ComboBox ItemsSource="{Binding AudioQualityOptions}" SelectedIndex="{Binding AudioQualityIndex}" Width="260" HorizontalAlignment="Left" AutomationProperties.Name="音质偏好"/>
+                                <TextBlock Text="仅无损/仅 Hi-Res 会读取真实文件头校验；假无损不会放行，Hi-Res 结果可能更少。已打开的歌单可点「重新匹配」按新偏好重跑。" Foreground="{StaticResource Text4Brush}" FontSize="10.5" Margin="0,5,0,17" TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Left"/>
+                                <TextBlock Text="桌面行为" Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,0,0,6"/>
                                 <CheckBox Content="关闭窗口时最小化到系统托盘" IsChecked="{Binding CloseToTray}" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
                                 <TextBlock Text="全局快捷键" Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,18,0,6"/>
                                 <TextBlock Text="Ctrl+Alt+Space  播放/暂停" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,2"/>

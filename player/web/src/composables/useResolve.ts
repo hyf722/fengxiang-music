@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Track } from '../api'
 import { usePlayer, setTrackResolver, setLinkRetry } from './usePlayer'
 import { useToast } from './useToast'
+import { useAudioQuality } from './useAudioQuality'
 
 /**
  * 「点了就放」：未匹配的歌先插队匹配，好了立刻播。
@@ -27,14 +28,16 @@ let resolverRegistered = false
 export function useResolve() {
   const player = usePlayer()
   const { push } = useToast()
+  const audioQuality = useAudioQuality()
 
   if (!resolverRegistered) {
     resolverRegistered = true
     setTrackResolver(async (track: Track) => {
       try {
-        const first = await api.matchOne(track)
+        const quality = audioQuality.quality.value
+        const first = await api.matchOne(track, false, quality)
         if (first.state === 'ready' && first.track) return first.track
-        return (await waitFor(track)) ?? null
+        return (await waitFor(track, quality)) ?? null
       } catch {
         return null
       }
@@ -42,9 +45,10 @@ export function useResolve() {
     // 直链过期：丢掉旧缓存重新匹配一条
     setLinkRetry(async (track: Track) => {
       try {
-        const first = await api.matchOne(track, true)
+        const quality = audioQuality.quality.value
+        const first = await api.matchOne(track, true, quality)
         if (first.state === 'ready' && first.track) return first.track
-        return (await waitFor(track)) ?? null
+        return (await waitFor(track, quality)) ?? null
       } catch {
         return null
       }
@@ -56,13 +60,14 @@ export function useResolve() {
     return Boolean(track.url) && !track.unresolved
   }
 
-  async function waitFor(track: Track): Promise<Track | null> {
+  async function waitFor(track: Track, quality = audioQuality.quality.value): Promise<Track | null> {
     const started = Date.now()
     while (Date.now() - started < TIMEOUT_MS) {
       await sleep(POLL_MS)
       const res = await api.matchOneStatus(
         track.origin_title || track.title,
         track.origin_artists || track.artists,
+        quality,
       )
       if (res.state === 'ready' && res.track) return res.track
       if (res.state === 'unknown') return null
@@ -82,9 +87,10 @@ export function useResolve() {
 
     resolvingId.value = track.id
     try {
-      const first = await api.matchOne(track)
+      const quality = audioQuality.quality.value
+      const first = await api.matchOne(track, false, quality)
       let fresh = first.state === 'ready' ? first.track : null
-      if (!fresh) fresh = await waitFor(track) ?? undefined
+      if (!fresh) fresh = await waitFor(track, quality) ?? undefined
 
       if (fresh && fresh.url) {
         onResolved?.(fresh)
@@ -126,9 +132,10 @@ export function useResolve() {
     for (const track of queue) {
       prefetching.add(track.id)
       try {
-        const first = await api.matchOne(track)
+        const quality = audioQuality.quality.value
+        const first = await api.matchOne(track, false, quality)
         let fresh: Track | null = first.state === 'ready' ? first.track ?? null : null
-        if (!fresh) fresh = await waitFor(track)
+        if (!fresh) fresh = await waitFor(track, quality)
         if (fresh?.url) onResolved?.(fresh, track)
       } catch {
         /* 预热失败静默；用户点的时候会再走一遍并给出错误 */

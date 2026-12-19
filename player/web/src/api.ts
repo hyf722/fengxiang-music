@@ -31,6 +31,20 @@ export interface Track {
   unresolved?: boolean
   matched_by?: string
   real_format?: string | null
+  /** 服务端文件头校验结果。lossless_verified 才代表真无损；未列的旧缓存视作未校验。 */
+  verified?: boolean
+  lossless_verified?: boolean
+  audio_checked?: boolean
+  hi_res?: boolean
+  quality_rank?: number
+  quality_label?: string
+  sample_rate?: number
+  bit_depth?: number
+  channels?: number
+  bitrate_kbps?: number
+  real_codec?: string
+  quality_pref?: string
+  error?: string
 }
 
 export interface Playlist {
@@ -53,6 +67,9 @@ export interface SearchPayload {
   elapsed_ms?: number
   got?: number
   lossless_got?: number
+  verified_lossless_count?: number
+  hires_count?: number
+  quality?: string
   pending?: string[]
   slow_sources?: string[]
   tracks: Track[]
@@ -280,9 +297,9 @@ export const api = {
       body: JSON.stringify({ key }),
     }).then((r) => json<{ ok: boolean; count: number }>(r)),
 
-  /** 启动搜索：more=true 时额外带上第三方站/聚合站 */
-  startSearch: (q: string, more = false) =>
-    fetch(`/api/search?q=${encodeURIComponent(q)}${more ? '&more=1' : ''}`).then((r) =>
+  /** 启动搜索：more=true 时额外带上第三方站/聚合站；quality 控制校验/筛选力度 */
+  startSearch: (q: string, more = false, quality = 'smart') =>
+    fetch(`/api/search?q=${encodeURIComponent(q)}${more ? '&more=1' : ''}&quality=${encodeURIComponent(quality)}`).then((r) =>
       json<{ token: string; sources: string[] }>(r),
     ),
 
@@ -381,10 +398,11 @@ export const api = {
     fetch(`/api/playlist/${provider}/${id}`).then((r) => json<{ count: number; tracks: Track[] }>(r)),
 
   /** 开一个匹配任务。limit 是本次只匹配多少首（滚到底再要下一批） */
-  startMatch: (provider: string, id: string, force = false, limit?: number) => {
+  startMatch: (provider: string, id: string, force = false, limit?: number, quality = 'smart') => {
     const qs = new URLSearchParams()
     if (force) qs.set('force', '1')
     if (limit) qs.set('limit', String(limit))
+    if (quality !== 'smart') qs.set('quality', quality)
     const tail = qs.toString() ? `?${qs}` : ''
     return fetch(`/api/playlist/${provider}/${id}/match${tail}`, { method: 'POST' }).then((r) =>
       json<{ token: string; total: number; reused: number; todo: number; rest: number; window: number }>(r),
@@ -455,7 +473,7 @@ export const api = {
 
   /** 点开某首未匹配的歌：插到匹配队首，立刻给它匹配。
    *  fresh=true 用于「链接过期」——丢掉旧缓存重新找一条可播的 */
-  matchOne: (t: Track, fresh = false) =>
+  matchOne: (t: Track, fresh = false, quality = 'smart') =>
     fetch('/api/match/one', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -466,13 +484,14 @@ export const api = {
         mid: t.mid,
         origin_album_mid: t.origin_album_mid,
         fresh: fresh ? 1 : 0,
+        quality,
       }),
     }).then((r) => json<{ state: 'ready' | 'pending'; key: string; track?: Track }>(r)),
 
   /** 轮询单曲匹配结果 */
-  matchOneStatus: (title: string, artists: string) =>
+  matchOneStatus: (title: string, artists: string, quality = 'smart') =>
     fetch(
-      `/api/match/one?title=${encodeURIComponent(title)}&artists=${encodeURIComponent(artists)}`,
+      `/api/match/one?title=${encodeURIComponent(title)}&artists=${encodeURIComponent(artists)}&quality=${encodeURIComponent(quality)}`,
     ).then((r) => json<{ state: 'ready' | 'waiting' | 'unknown'; key: string; track?: Track }>(r)),
 
   /** 高清封面：优先用歌单里的 QQ 专辑 mid，其次网易云同名曲，都没有则退回源图 */

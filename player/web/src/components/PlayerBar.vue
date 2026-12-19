@@ -86,7 +86,9 @@ async function downloadCurrent() {
         </div>
         <div class="now__sub ellipsis">
           {{ player.current.value?.artists || '选一首歌开始' }}
-          <span v-if="player.current.value?.lossless" class="now__sq">SQ</span>
+          <span v-if="player.current.value?.hi_res" class="now__sq" :title="player.current.value?.quality_label">Hi-Res</span>
+          <span v-else-if="player.current.value?.lossless_verified" class="now__sq" :title="player.current.value?.quality_label">SQ</span>
+          <span v-else-if="player.current.value?.lossless" class="now__sq" title="尚未通过文件头校验">SQ?</span>
         </div>
       </div>
       <button

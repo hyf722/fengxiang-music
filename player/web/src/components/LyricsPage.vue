@@ -166,9 +166,13 @@ watch(show, (on) => {
             <p class="artist">{{ currentTrack?.artists }}</p>
 
             <div class="tags">
-              <span v-if="currentTrack?.lossless" class="tag-lossless">
-                SQ {{ currentTrack?.ext?.toUpperCase() }}
+              <span v-if="currentTrack?.hi_res" class="tag-lossless" :title="currentTrack?.quality_label">
+                Hi-Res {{ currentTrack?.quality_label?.replace(/^Hi-Res\s*/, '') }}
               </span>
+              <span v-else-if="currentTrack?.lossless_verified" class="tag-lossless" :title="currentTrack?.quality_label">
+                无损 {{ currentTrack?.quality_label?.replace(/^无损\s*/, '') }}
+              </span>
+              <span v-else-if="currentTrack?.lossless" class="tag-lossless">无损（未校验）</span>
               <span v-if="currentTrack" class="tag-plain">{{ currentTrack.matched_by || currentTrack.source_label }}</span>
             </div>
 

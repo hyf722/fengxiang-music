@@ -228,6 +228,29 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged();
         }
     }
+    private static readonly string[] AudioQualityKeys = ["smart", "high", "lossless", "hires"];
+    public IReadOnlyList<string> AudioQualityOptions { get; } =
+        ["智能（速度优先）", "音质优先（实测选优）", "仅无损（真 FLAC/PCM）", "仅 Hi-Res（24bit/高采样率）"];
+    private static string NormalizeAudioQuality(string? value)
+    {
+        var key = (value ?? "").Trim().ToLowerInvariant();
+        return AudioQualityKeys.Contains(key) ? key : "smart";
+    }
+    public int AudioQualityIndex
+    {
+        get => Array.IndexOf(AudioQualityKeys, NormalizeAudioQuality(_settings.Current.AudioQuality));
+        set
+        {
+            if (value < 0 || value >= AudioQualityKeys.Length) return;
+            var next = AudioQualityKeys[value];
+            if (NormalizeAudioQuality(_settings.Current.AudioQuality) == next) return;
+            _settings.Current.AudioQuality = next;
+            _settings.Save();
+            Api.AudioQuality = next;
+            OnPropertyChanged();
+            StatusText = $"音质偏好已切换为「{AudioQualityOptions[value]}」；已打开的歌单可点「重新匹配」按新偏好重跑";
+        }
+    }
     private long _position;
     public long Position { get => _position; private set { if (SetProperty(ref _position, value)) OnPropertyChanged(nameof(PositionText)); } }
     private long _duration;
@@ -295,6 +318,7 @@ public sealed class MainViewModel : ObservableObject
         Api = new ApiClient(_sessionStore, baseUri);
         _auth = new AuthService(Api);
         _settings = new SettingsService();
+        Api.AudioQuality = NormalizeAudioQuality(_settings.Current.AudioQuality);
         _history = new HistoryService();
         _downloadStore = new DownloadStore();
         _player = new PlayerService(Api);

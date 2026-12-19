@@ -48,6 +48,7 @@ import favorites as favstore
 import auth
 import soda
 from soda import SodaError
+import audio_quality as audioq
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / 'static'
@@ -61,7 +62,7 @@ DOWNLOAD_EXTS = {
     'ape', 'wv', 'tta', 'dsf', 'dff', 'alac', 'bin',
 }
 
-LOSSLESS_EXTS = {'flac', 'wav', 'alac', 'ape', 'wv', 'tta', 'dsf', 'dff'}
+LOSSLESS_EXTS = audioq.LOSSLESS_EXTS
 # 搜索默认音源。实测（2026-12）：
 #   酷我   1.6s 12/12 FLAC  ← 主力，单独跑就够用
 #   波点   5.0s  0 FLAC（并发时拿不到无损，只作补充）
@@ -470,18 +471,22 @@ def parse_duration(text: str) -> int:
         return 0
 
 
-def sniff_audio(url: str, headers: dict | None = None) -> dict:
-    '''fetch the first bytes of the stream URL to confirm what it really serves'''
+def sniff_audio(url: str, headers: dict | None = None, timeout: float = 15) -> dict:
+    '''fetch the first bytes of the stream URL to confirm what it really serves.
+
+    除了格式名，还会解析真实规格（采样率/位深/声道/码率）供音质分层。
+    '''
     try:
         r = _safe_fetch(url, headers={**BROWSER_UA, **(headers or {})},
-                        stream=True, timeout=15)
-        head = r.raw.read(2048)
+                        stream=True, timeout=timeout)
+        head = r.raw.read(8192)
+        status = r.status_code
         r.close()
-        fmt = 'FLAC' if head[:4] == b'fLaC' else (
-            'WAV' if head[:4] == b'RIFF' else 'MP3' if head[:3] == b'ID3' or head[:1] == b'\xff' else 'other')
-        return {'status': r.status_code, 'format': fmt, 'ok': r.status_code in (200, 206)}
+        analysis = audioq.analyze_audio_header(head)
+        return {'status': status, 'ok': status in (200, 206), **analysis}
     except Exception as err:
-        return {'status': None, 'format': None, 'ok': False, 'error': str(err)}
+        return {'status': None, 'format': 'UNKNOWN', 'ok': False, 'verified': False,
+                'lossless': False, 'error': str(err)}
 
 
 def clean_text(value) -> str:
@@ -516,6 +521,7 @@ def to_track(info: SongInfo, verify: bool = True) -> dict:
     }
     if not track['lossless']:
         track['lrc'] = track['lrc'][:0]
+    audioq.refresh_quality_fields(track)
     return track
 
 
@@ -2086,13 +2092,17 @@ def _score(candidate: dict, want_title: str, want_artists: list) -> float:
 
 
 def _match_one(item: dict, fast: bool = False) -> dict:
-    '''一首歌单曲目 → 免费源里的最佳无损替代（找不到返回 unresolved）
+    '''一首歌单曲目 → 免费源里的最佳音源（找不到符合条件的返回 unresolved）。
 
-    fast=True 是「用户点了这首，正在等他播」的场景：
-    只用主力两个源，并且有硬超时。补充源（千千 34s / 咪咕 19s）在这里不值得等，
-    几十秒换一首有损 m4a，体验上完全不如 2 秒拿到 FLAC 或干脆报失败。
+    quality 来自 item['_quality']：
+    - smart：保持速度优先，拿到可靠无损就停；
+    - high：等主力源结果，实测规格后在同歌同歌手候选里选音质最高的；
+    - lossless：只返回通过文件头校验的真无损，否则不播；
+    - hires：只返回通过校验的高于 CD 规格（Hi-Res）音源。
+    fast=True 只影响等待时长/是否使用补充源；校验与分层规则不变。
     '''
     title, artists_text, mid = item.get('name') or '', item.get('artists') or '', item.get('id')
+    quality = audioq.normalize_quality(item.get('_quality'))
     want_artists = _artist_parts(artists_text)
     keyword = f'{title} {want_artists[0]}'.strip() if want_artists else title
     base = {'id': uuid.uuid4().hex[:12], 'title': title, 'artists': artists_text,
@@ -2102,16 +2112,22 @@ def _match_one(item: dict, fast: bool = False) -> dict:
             'url': None, 'headers': {}, 'protocol': 'HTTP', 'mid': mid,
             'origin_title': title, 'origin_artists': artists_text, 'unresolved': True,
             'origin_album_mid': item.get('album_mid') or '', 'matched_by': ''}
+    audioq.refresh_quality_fields(base)
     best, best_score, best_source, best_lossless = None, 0.0, '', False
+    candidates = []
+    candidates_lock = threading.Lock()
     done = threading.Event()
 
-    def consider(cand: dict, score: float, source: str):
-        '''择优：先比分数档位，同分时无损优先'''
+    def consider(cand: dict, raw_score: float, source: str):
+        '''记录候选，并维护 smart 模式下的快速早停状态。'''
         nonlocal best, best_score, best_source, best_lossless
         is_lossless = bool(cand.get('lossless'))
+        score = raw_score + (0.15 if is_lossless else 0.0)
         better = (score > best_score + 1e-6) or (abs(score - best_score) <= 1e-6 and is_lossless and not best_lossless)
         if better:
             best, best_score, best_source, best_lossless = cand, score, source, is_lossless
+        with candidates_lock:
+            candidates.append((raw_score, len(candidates), cand, source))
 
     def collect(source: str):
         '''搜一个源，命中「无损 + 歌名歌手都对齐」就立刻收工'''
@@ -2127,10 +2143,13 @@ def _match_one(item: dict, fast: bool = False) -> dict:
             cand = to_track(info, verify=False)
             if not cand.get('url'):
                 continue
-            score = _score(cand, title, want_artists)
-            if cand['lossless']:
-                score += 0.15           # 无损优先
-            consider(cand, score, source)
+            raw_score = _score(cand, title, want_artists)
+            if raw_score <= 0:
+                continue
+            consider(cand, raw_score, source)
+            # 音质优先/仅无损/仅Hi-Res 要等齐主力源并实测规格，不在这里提前收工。
+            if quality != 'smart':
+                continue
             # 无损源给到「歌名歌手都对齐」的结果就收工：补充源的分数档位更高不了
             # （补充源当前只会产出有损版，等于白等十几秒）
             # 用户点开在等：只要拿到无损且歌名对得上就先播，不再等另一个主力源
@@ -2157,9 +2176,9 @@ def _match_one(item: dict, fast: bool = False) -> dict:
         while time.time() < deadline:
             if done.is_set() or all(f.done() for f in futures):
                 break
-            if best is not None and best_score >= 0.55 and not grace_deadline:
+            if quality == 'smart' and best is not None and best_score >= 0.55 and not grace_deadline:
                 grace_deadline = time.time() + MATCH_FAST_GRACE_S
-            if grace_deadline and time.time() >= grace_deadline:
+            if quality == 'smart' and grace_deadline and time.time() >= grace_deadline:
                 break
             time.sleep(0.1)
     else:
@@ -2171,15 +2190,69 @@ def _match_one(item: dict, fast: bool = False) -> dict:
     if extra and not best_lossless and not fast:
         with ThreadPoolExecutor(max_workers=max(1, len(extra))) as pool2:
             list(pool2.map(collect, extra))
-    if best and best_score >= 0.55:
-        merged = {**base, **{k: v for k, v in best.items() if v not in (None, '', [], {})}}
-        merged.update(origin_title=title, origin_artists=artists_text, mid=mid, unresolved=False,
-                      # 专辑 mid 要保住：播放页靠它拼高清封面
-                      origin_album_mid=base.get('origin_album_mid') or '',
-                      matched_by=SOURCE_LABEL.get(best_source, best_source),
-                      match_score=round(best_score, 2), id=base['id'])
-        return merged
-    return base
+
+    with candidates_lock:
+        all_candidates = list(candidates)
+    # 先按原有相关度+无损加分排序，最多实测 8 个候选。同一 URL 只测一次。
+    all_candidates.sort(key=lambda c: (-(c[0] + (0.15 if c[2].get('lossless') else 0.0)), c[1]))
+    shortlist, seen_urls = [], set()
+    for raw_score, order, cand, source in all_candidates:
+        if len(shortlist) >= 8:
+            break
+        url = str(cand.get('url') or '')
+        if not url or url in seen_urls:
+            continue
+        if raw_score + (0.15 if cand.get('lossless') else 0.0) < 0.55:
+            continue
+        if quality in ('lossless', 'hires') and not cand.get('lossless'):
+            continue
+        seen_urls.add(url)
+        shortlist.append((raw_score, order, cand, source))
+
+    if shortlist:
+        probe_timeout = 6 if fast else 10
+
+        def probe_candidate(entry):
+            try:
+                probe = sniff_audio(entry[2]['url'], entry[2].get('headers'), timeout=probe_timeout)
+            except Exception:
+                probe = None
+            audioq.apply_track_probe(entry[2], probe)
+
+        with ThreadPoolExecutor(max_workers=min(6, len(shortlist))) as probe_pool:
+            list(probe_pool.map(probe_candidate, shortlist))
+
+    ranked = []
+    for raw_score, order, cand, source in shortlist:
+        if not cand.get('url'):
+            continue
+        # smart 给「自称无损但探测网络失败」保留原有加分；确认是假无损的 lossless 已被置 false。
+        effective = raw_score + (0.15 if cand.get('lossless') else 0.0)
+        if effective < 0.55:
+            continue
+        if not audioq.quality_accepts(cand, quality, final=True):
+            continue
+        ranked.append((raw_score, order, cand, source, audioq.quality_rank(cand), effective))
+
+    if not ranked:
+        if quality in ('lossless', 'hires'):
+            base['error'] = audioq.quality_error(quality)
+            base['quality_pref'] = quality
+        return base
+
+    if quality == 'smart':
+        chosen = max(ranked, key=lambda x: (round(x[5], 6), x[4], -x[1]))
+    else:
+        chosen = max(ranked, key=lambda x: (x[4], round(x[0], 6), -x[1]))
+    raw_score, _, picked, picked_source, _, _ = chosen
+    merged = {**base, **{k: v for k, v in picked.items() if v not in (None, '', [], {})}}
+    merged.update(origin_title=title, origin_artists=artists_text, mid=mid, unresolved=False,
+                  # 专辑 mid 要保住：播放页靠它拼高清封面
+                  origin_album_mid=base.get('origin_album_mid') or '',
+                  matched_by=SOURCE_LABEL.get(picked_source, picked_source),
+                  match_score=round(raw_score, 2), quality_pref=quality, id=base['id'])
+    audioq.refresh_quality_fields(merged)
+    return merged
 
 
 def _ensure_match_workers():
@@ -2336,8 +2409,10 @@ def match_one():
     artists = (data.get('artists') or '').strip()
     if not title:
         return jsonify({'error': 'missing title'}), 400
+    quality = audioq.normalize_quality(data.get('quality'))
     item = {'name': title, 'artists': artists, 'album': data.get('album') or '',
-            'id': str(data.get('mid') or ''), 'album_mid': data.get('origin_album_mid') or ''}
+            'id': str(data.get('mid') or ''), 'album_mid': data.get('origin_album_mid') or '',
+            '_quality': quality}
     key = cache_key(item)
     if data.get('fresh'):
         with _match_lock:
@@ -2349,9 +2424,9 @@ def match_one():
             cached = _match_ready.get(key)
             queued = key in _match_queued
         if cached and cached.get('url'):
-            return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(cached)})
+            return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(cached), 'quality': quality})
     _enqueue_match(item, MATCH_PRIO_USER, fast=True)
-    return jsonify({'state': 'pending', 'key': key})
+    return jsonify({'state': 'pending', 'key': key, 'quality': quality})
 
 
 @app.get('/api/match/one')
@@ -2359,20 +2434,22 @@ def match_one_status():
     '''轮询单曲匹配结果：只有「能播」才算 ready，失败的也要如实返回'''
     title = (request.args.get('title') or '').strip()
     artists = (request.args.get('artists') or '').strip()
-    key = cache_key({'name': title, 'artists': artists})
+    quality = audioq.normalize_quality(request.args.get('quality'))
+    key = cache_key({'name': title, 'artists': artists, '_quality': quality})
     with _match_lock:
         track = _match_ready.get(key)
         queued = key in _match_queued
     if track is not None and track.get('url'):
-        return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(track)})
+        return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(track), 'quality': quality})
     if queued or track is None:
-        return jsonify({'state': 'waiting' if queued else 'unknown', 'key': key})
+        return jsonify({'state': 'waiting' if queued else 'unknown', 'key': key, 'quality': quality})
     # 匹配完了但没拿到可播链接：如实告诉前端，让它报错而不是一直转圈
-    return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(track)})
+    return jsonify({'state': 'ready', 'key': key, 'track': _prepare_track(track), 'quality': quality})
 
 
 def _prepare_track(track: dict) -> dict:
     '''单曲返回前把流地址补全（结果池里存的是原始匹配结果）'''
+    audioq.refresh_quality_fields(track)
     if not track.get('url'):
         return track
     return track
@@ -2385,12 +2462,15 @@ def playlist_match(provider, playlist_id):
     if provider not in sessionstore.PROVIDERS:
         return jsonify({'error': 'unknown provider'}), 400
     force = (request.args.get('force') or '0') == '1'
+    quality = audioq.normalize_quality(request.args.get('quality'))
     try:
-        items = sessionstore.playlist_tracks(current_uid(), provider, playlist_id)
+        source_items = sessionstore.playlist_tracks(current_uid(), provider, playlist_id)
     except Exception as err:
         return jsonify({'error': f'{type(err).__name__}: {err}'}), 502
-    if not items:
+    if not source_items:
         return jsonify({'error': '歌单为空或读取失败'}), 404
+    # _quality 属于本次匹配请求，不写回平台歌单；它参与缓存键，避免与其它偏好互相污染。
+    items = [{**it, '_quality': quality} for it in source_items]
     token = uuid.uuid4().hex[:12]
     # 先把缓存命中的放进去，剩下的交给后台匹配队列
     cached = {} if force else load_match_cache(provider, playlist_id)
@@ -2432,7 +2512,7 @@ def playlist_match(provider, playlist_id):
     job = {'provider': provider, 'playlist_id': str(playlist_id), 'items': items, 'keys': keys,
            'results': results, 'started': time.time(), 'total': len(items), 'reused': len(results),
            'window': len(window_items), 'rest': rest, 'queued': {cache_key(it) for _, it in window_items},
-           'dirty': False}
+           'dirty': False, 'quality': quality}
     _matches[token] = job
     # 只清理「已经跑完」的旧任务，别把还在跑的那批踢掉（否则 token 一失效前端就 404）
     for stale in [k for k, v in _matches.items()
@@ -2443,7 +2523,7 @@ def playlist_match(provider, playlist_id):
         _enqueue_match(item, MATCH_PRIO_BULK)
     return jsonify({'token': token, 'total': len(items), 'reused': len(results),
                     'todo': len(window_items), 'rest': rest, 'window': len(window_items),
-                    'sources': MATCH_SOURCES})
+                    'sources': MATCH_SOURCES, 'quality': quality})
 
 
 @app.post('/api/playlist/match/<token>/more')
@@ -2483,7 +2563,10 @@ def cache_key(item: dict) -> str:
     name = item.get('name') or ''
     base = f"v2::{_norm(name)}::{_norm(item.get('artists') or '')}"
     groups = _version_groups(name)
-    return f"{base}::<{','.join(sorted(groups))}>" if groups else base
+    key = f"{base}::<{','.join(sorted(groups))}>" if groups else base
+    quality = audioq.normalize_quality(item.get('_quality'))
+    # smart 保持旧键兼容已有缓存；其它音质偏好各自成池，避免拿低规格缓存充数。
+    return key if quality == 'smart' else f'{key}::q={quality}'
 
 
 def _drop_match_disk(key: str) -> None:
@@ -2582,6 +2665,8 @@ def playlist_match_result(token):
                'window': job.get('window', job['total']), 'rest': job.get('rest', 0),
                'matched': sum(1 for t in tracks if not t.get('unresolved')),
                'lossless': sum(1 for t in tracks if t.get('lossless')),
+               'hires': sum(1 for t in tracks if t.get('hi_res')),
+               'quality': job.get('quality', 'smart'),
                'tracks': tracks, 'elapsed_ms': int((time.time() - job['started']) * 1000)}
     return jsonify(payload), (200 if window_done else 202)
 
@@ -3216,6 +3301,7 @@ def search():
         return jsonify({'error': 'missing q'}), 400
     sources = [s for s in (request.args.get('sources') or '').split(',') if s.strip()]
     more = (request.args.get('more') or '0') == '1'
+    quality = audioq.normalize_quality(request.args.get('quality'))
     if not sources:
         sources = DEFAULT_SOURCES + (EXTRA_SOURCES if more else [])
         # 汽水：接口要设备签名，匿名调是空的，只有导入凭证之后才值得放进搜索
@@ -3224,18 +3310,18 @@ def search():
     # 只保留认识的源；带 :size 后缀的按冒号前的真实客户端名判断
     sources = [s for s in sources if _split_source(s)[0] in SOURCE_LABEL]
     # 同一个词 5 分钟内再搜：直接回上次的结果，秒出，也少给音源添堵
-    ck = _cache_key(keyword, sources)
+    ck = _cache_key(keyword, sources, quality)
     with _cache_lock:
         hit = _search_cache.get(ck)
     if hit and time.time() - hit['at'] <= SEARCH_CACHE_TTL_S:
-        return _replay_search(keyword, sources, hit['payload'])
+        return _replay_search(keyword, sources, hit['payload'], quality)
     default_timeout = SEARCH_TIMEOUT_MORE_S if (more and len(sources) > len(DEFAULT_SOURCES)) else SEARCH_TIMEOUT_S
     # 每人同时只能跑有限个搜索：一个人狂点会把音源配额吃光，别人就搜不出来了
     if not _take_search_slot(current_uid()):
         return jsonify({'error': 'busy', 'message': '你同时进行的搜索太多了，等前面的结束再试'}), 429
     token, job = create_search(keyword, sources, (request.args.get('probe') or '1') == '1',
-                               float(request.args.get('timeout') or default_timeout), current_uid())
-    return jsonify({'token': token, 'sources': job['sources'], 'cached': False})
+                               float(request.args.get('timeout') or default_timeout), current_uid(), quality)
+    return jsonify({'token': token, 'sources': job['sources'], 'cached': False, 'quality': quality})
 
 
 # ---------------------------------------------------------------- 每人限流
@@ -3270,17 +3356,17 @@ def _release_search_slot(uid: str) -> None:
             _search_slots.pop(uid, None)
 
 
-def _cache_key(keyword: str, sources: list) -> str:
-    return f"{keyword.strip().lower()}|{','.join(sorted(sources))}"
+def _cache_key(keyword: str, sources: list, quality: str = 'smart') -> str:
+    return f"{keyword.strip().lower()}|{','.join(sorted(sources))}|q={audioq.normalize_quality(quality)}"
 
 
-def _replay_search(keyword: str, sources: list, payload: dict):
+def _replay_search(keyword: str, sources: list, payload: dict, quality: str = 'smart'):
     '''把缓存的结果包装成一个「已完成」任务，前端轮询一次就拿到全部'''
     token = uuid.uuid4().hex[:12]
     job = {'keyword': keyword, 'sources': sources, 'futures': [], 'with_probe': False,
            'deadline': time.time(), 'done': set(sources), 'tracks': list(payload.get('tracks') or []),
            'seen': set(), 'source_ms': {}, 'result': payload, 'started': time.time(),
-           'tail': [], 'from_cache': True}
+           'tail': [], 'from_cache': True, 'quality': audioq.normalize_quality(quality)}
     _searches[token] = job
     for stale in [k for k in _searches if k != token][:10]:
         _searches.pop(stale, None)
@@ -3288,7 +3374,7 @@ def _replay_search(keyword: str, sources: list, payload: dict):
 
 
 def create_search(keyword: str, sources: list, with_probe: bool, timeout_s: float,
-                  uid: str = '') -> tuple:
+                  uid: str = '', quality: str = 'smart') -> tuple:
     token = uuid.uuid4().hex[:12]
     # 先单独跑「最快且产量最高」的那个源，1.2 秒后再放其余源。
     # 5 个源一起上时它们互相抢带宽，首条结果要 3-4 秒；让酷我独占这一秒，
@@ -3299,7 +3385,8 @@ def create_search(keyword: str, sources: list, with_probe: bool, timeout_s: floa
     job = {'keyword': keyword, 'sources': sources, 'futures': futures, 'with_probe': with_probe,
            'deadline': time.time() + timeout_s, 'done': set(), 'tracks': [], 'seen': set(),
            'source_ms': {}, 'result': None, 'started': time.time(), 'uid': uid,
-           'tail': tail, 'tail_at': time.time() + SEARCH_STAGE_DELAY_S}
+           'tail': tail, 'tail_at': time.time() + SEARCH_STAGE_DELAY_S,
+           'quality': audioq.normalize_quality(quality)}
     _searches[token] = job
     # keep the cache from growing without bound in a long-lived tab
     for stale in [k for k in _searches if k != token][:10]:
@@ -3451,8 +3538,10 @@ def advance_search(job: dict) -> bool:
                 continue
             job['seen'].add(key)
             tracks.append(track)
-    # 已拿到足够多的无损就提前收工：慢源再等下去也不会多给无损
-    if sum(1 for t in tracks if t['lossless']) >= SEARCH_EARLY_EXIT_LOSSLESS:
+    # smart 模式已拿到足够多的无损就提前收工；音质优先/仅无损/仅 Hi-Res
+    # 要等所有音源回来再实测规格，不能先到先得。
+    quality = audioq.normalize_quality(job.get('quality'))
+    if quality == 'smart' and sum(1 for t in tracks if t['lossless']) >= SEARCH_EARLY_EXIT_LOSSLESS:
         job['slow_sources'] = [s for s, _ in job['futures'] if s not in job['done']]
         job['early_exit'] = True
         return True
@@ -3469,31 +3558,33 @@ def finalize_search(job: dict) -> dict:
     if job['result'] is not None:
         return job['result']
     tracks = job['tracks']
+    quality = audioq.normalize_quality(job.get('quality'))
     # 去掉「同名但没有歌手」的冗余项：58听这类第三方站经常不给歌手，
     # 清理标题后会跟正片撞名，留着只是噪音。
     titles_with_artist = {t['title'].lower() for t in tracks if t['artists']}
     tracks = [t for t in tracks if t['artists'] or t['title'].lower() not in titles_with_artist]
-    if job['with_probe'] and tracks:
-        # 探测真实编码：CDN 常把 FLAC 标成 audio/mpeg，靠文件头才认得出。
-        # 只探无损候选（有损的本来就不会被当无损），而且并发探，避免拖慢收尾。
-        sample = [t for t in tracks if t['lossless']][:16]
+    claimed_lossless = [t for t in tracks if t.get('lossless') and t.get('url')]
+    if (job.get('with_probe') or quality in ('lossless', 'hires')) and claimed_lossless:
+        # 探测真实编码与规格：CDN 常把 FLAC 标成 audio/mpeg，也有扩展名写 flac
+        # 实际却是 mp3 的假无损。smart 只探前 16 个控制等待；其它音质模式
+        # 会探测所有无损候选，才能公平比较并执行「仅无损/仅 Hi-Res」硬过滤。
+        sample = claimed_lossless if quality != 'smart' else claimed_lossless[:16]
 
         def probe(track: dict):
             try:
                 result = sniff_audio(track['url'], track['headers'])
             except Exception:
                 return
-            track['verified'] = result['ok'] and (result['format'] == 'FLAC')
-            track['real_format'] = result['format']
-            if result['format'] == 'FLAC':
-                track['lossless'] = True
-            elif result['ok']:
-                track['lossless'] = False
+            audioq.apply_track_probe(track, result)
 
         if sample:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 list(pool.map(probe, sample))
-    tracks.sort(key=lambda t: (not t['lossless'], -(t['duration'] or 0)))
+    for t in tracks:
+        audioq.refresh_quality_fields(t)
+    if quality in ('lossless', 'hires'):
+        tracks = [t for t in tracks if audioq.quality_accepts(t, quality, final=True)]
+    tracks.sort(key=lambda t: (-audioq.quality_rank(t), -(t.get('duration') or 0)))
     # 「一条都没有」和「音源集体抽风」要分开告诉用户：
     # 前者是关键词的问题，后者重试一次就好。
     dead = len(job.get('failed') or []) + len(job.get('slow_sources') or [])
@@ -3502,6 +3593,9 @@ def finalize_search(job: dict) -> dict:
         'keyword': job['keyword'],
         'count': len(tracks),
         'lossless_count': sum(1 for t in tracks if t['lossless']),
+        'verified_lossless_count': sum(1 for t in tracks if t.get('lossless_verified')),
+        'hires_count': sum(1 for t in tracks if t.get('hi_res')),
+        'quality': quality,
         'tracks': tracks,
         'degraded': degraded,
         'failed_sources': [SOURCE_LABEL.get(_split_source(s)[0], s) for s in (job.get('failed') or [])]
@@ -3512,7 +3606,7 @@ def finalize_search(job: dict) -> dict:
         with _cache_lock:
             if len(_search_cache) > 60:
                 _search_cache.clear()
-            _search_cache[_cache_key(job['keyword'], job['sources'])] = {
+            _search_cache[_cache_key(job['keyword'], job['sources'], quality)] = {
                 'at': time.time(), 'payload': job['result'],
             }
     return job['result']
@@ -3529,12 +3623,14 @@ def search_result():
         return jsonify({'error': 'unknown search token'}), 404
     finished = advance_search(job)
     if not finished:
-        ready = job['tracks']
-        ready.sort(key=lambda t: (not t['lossless'], -(t['duration'] or 0)))
+        quality = audioq.normalize_quality(job.get('quality'))
+        ready = [t for t in job['tracks'] if audioq.quality_accepts(t, quality, final=False)]
+        ready.sort(key=lambda t: (-audioq.quality_rank(t), -(t.get('duration') or 0)))
         return jsonify({
             'status': 'running',
             'got': len(ready),
             'lossless_got': sum(1 for t in ready if t['lossless']),
+            'quality': quality,
             'pending': [_source_label_of(s) for s, _ in job['futures'] if s not in job['done']],
             'elapsed_ms': int((time.time() - job['started']) * 1000),
             'tracks': ready,

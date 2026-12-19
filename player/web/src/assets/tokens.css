@@ -168,6 +168,20 @@ button {
   color: var(--flac);
   letter-spacing: 0.02em;
 }
+.tag-hires {
+  display: inline-block;
+  padding: 0 4px;
+  height: 15px;
+  line-height: 15px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: #e0a63c;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.tag-unverified { opacity: 0.55; border-style: dashed; }
 .tag-src {
   display: inline-block;
   padding: 0 5px;

@@ -114,7 +114,9 @@ function resetDrag() {
             <span class="item__title ellipsis">{{ t.title }}</span>
             <span class="item__sub ellipsis">{{ t.artists }}</span>
           </span>
-          <span v-if="t.lossless" class="tag-flac">SQ</span>
+          <span v-if="t.hi_res" class="tag-hires" :title="t.quality_label">Hi-Res</span>
+          <span v-else-if="t.lossless_verified" class="tag-flac" :title="t.quality_label">SQ</span>
+          <span v-else-if="t.lossless" class="tag-flac tag-unverified" title="尚未通过文件头校验">SQ?</span>
           <span class="item__dur">{{ fmtDuration(t.duration) }}</span>
           <button
             v-if="tab === 'queue'"

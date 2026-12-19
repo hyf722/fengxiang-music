@@ -217,7 +217,9 @@ function batchRemove() {
           <div class="row__text">
             <div class="row__title">
               <span class="ellipsis">{{ track.title }}</span>
-              <span v-if="track.lossless" class="tag-flac">SQ</span>
+              <span v-if="track.hi_res" class="tag-hires" :title="track.quality_label">Hi-Res</span>
+              <span v-else-if="track.lossless_verified" class="tag-flac" :title="track.quality_label">SQ</span>
+              <span v-else-if="track.lossless" class="tag-flac tag-unverified" title="尚未通过文件头校验">SQ?</span>
               <button
                 v-if="versions.countIn(track, tracks) > 1"
                 class="version-badge"
@@ -228,7 +230,7 @@ function batchRemove() {
               </button>
             </div>
             <div class="row__sub ellipsis">
-              {{ track.artists }}
+              {{ track.artists }}<template v-if="track.quality_label"> · {{ track.quality_label }}</template>
               <span v-if="track.origin_title && track.origin_title !== track.title" class="row__origin">
                 · 原曲 {{ track.origin_title }}
               </span>

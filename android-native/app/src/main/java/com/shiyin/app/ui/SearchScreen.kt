@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 enum class SearchFilter(val label: String) {
     All("全部"),
     Lossless("无损"),
+    HiRes("Hi-Res"),
     BySource("按音源"),
 }
 
@@ -82,6 +83,14 @@ enum class SearchSort(val label: String) {
     Default("默认排序"),
     Lossless("无损优先"),
     Duration("时长短→长"),
+}
+
+/** 搜索/点播音质偏好；与 Web、Windows 端及服务端 quality 参数一致。 */
+enum class AudioQualityPref(val key: String, val label: String) {
+    Smart("smart", "智能"),
+    High("high", "音质优先"),
+    Lossless("lossless", "仅无损"),
+    Hires("hires", "仅 Hi-Res"),
 }
 
 private const val PREFS = "shiyin_native"
@@ -116,6 +125,10 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
 
     var filter by remember { mutableStateOf(SearchFilter.All) }
     var sort by remember { mutableStateOf(SearchSort.Default) }
+    var audioQuality by remember {
+        mutableStateOf(AudioQualityPref.entries.firstOrNull { it.key == Api.qualityMode } ?: AudioQualityPref.Smart)
+    }
+    var qualityOpen by remember { mutableStateOf(false) }
     var moreSources by remember { mutableStateOf(prefs.getBoolean(KEY_MORE, false)) }
     var history by remember { mutableStateOf(loadHistory(context)) }
     var sortOpen by remember { mutableStateOf(false) }
@@ -127,9 +140,11 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
         saveHistory(context, next)
     }
 
-    fun runSearch(raw: String) {
+    fun runSearch(raw: String, mode: AudioQualityPref = audioQuality) {
         val q = raw.trim()
         if (q.isEmpty() || searching) return
+        audioQuality = mode
+        Api.setQuality(mode.key)
         keyword = q
         keyboard?.hide()
         rememberKeyword(q)
@@ -140,7 +155,7 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
             results = emptyList()
             got = 0
             try {
-                val token = Api.startSearch(q, moreSources)
+                val token = Api.startSearch(q, moreSources, mode.key)
                 // 后端是异步任务：先 202 再轮询。202 里已经带回了跑完的那部分，
                 // 每轮都刷进列表，不用干等到全部结束（全量常要十几秒）。
                 var done = false
@@ -175,9 +190,10 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
     val shown = remember(results, filter, sort) {
         var list = results
         if (filter == SearchFilter.Lossless) list = list.filter { it.lossless }
+        else if (filter == SearchFilter.HiRes) list = list.filter { it.hiRes }
         when (sort) {
             SearchSort.Default -> list
-            SearchSort.Lossless -> list.sortedByDescending { it.lossless }
+            SearchSort.Lossless -> list.sortedByDescending { if (it.qualityRank > 0) it.qualityRank else if (it.lossless) 1 else 0 }
             SearchSort.Duration -> list.sortedBy { it.duration }
         }
     }
@@ -186,6 +202,7 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
         else shown.groupBy { it.sourceLabel.ifBlank { "其它" } }.entries.sortedByDescending { it.value.size }
     }
     val losslessCount = remember(results) { results.count { it.lossless } }
+    val hiResCount = remember(results) { results.count { it.hiRes } }
 
     // 每首歌有几个版本（同一首歌的 Live/伴奏等），预先算好避免每行重复扫全表
     val versionCounts = remember(shown) {
@@ -231,6 +248,43 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
 
+        // 音质偏好：改了之后用当前关键词立即重搜；点播补源/歌单匹配也会读取同一个 Api.qualityMode。
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                FilterPill("音质：${audioQuality.label} ▾", audioQuality != AudioQualityPref.Smart) {
+                    qualityOpen = true
+                }
+                DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) {
+                    AudioQualityPref.entries.forEach { q ->
+                        DropdownMenuItem(
+                            text = { Text(q.label, color = if (q == audioQuality) Brand else Ink) },
+                            onClick = {
+                                qualityOpen = false
+                                Api.setQuality(q.key)
+                                audioQuality = q
+                                if (keyword.isNotBlank() && !searching) runSearch(keyword, q)
+                                else if (searching) error = "音质偏好已保存，当前搜索结束后再搜一次生效"
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when (audioQuality) {
+                    AudioQualityPref.Hires -> "只显示通过文件头校验、高于 CD 规格的 Hi-Res"
+                    AudioQualityPref.Lossless -> "只显示通过文件头校验的真无损"
+                    AudioQualityPref.High -> "等各源返回后实测规格，选最高音质"
+                    AudioQualityPref.Smart -> "自动避开假无损，速度优先"
+                },
+                fontSize = 10.sp, color = Text4, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
         // 筛选条：有结果才显示，和网页端一致
         if (results.isNotEmpty()) {
             Row(
@@ -246,6 +300,9 @@ fun SearchScreen(initialKeyword: String = "", onBack: () -> Unit) {
                 }
                 FilterPill("无损 $losslessCount", filter == SearchFilter.Lossless) {
                     filter = SearchFilter.Lossless
+                }
+                FilterPill("Hi-Res $hiResCount", filter == SearchFilter.HiRes) {
+                    filter = SearchFilter.HiRes
                 }
                 FilterPill("按音源", filter == SearchFilter.BySource) {
                     filter = SearchFilter.BySource
@@ -476,10 +533,14 @@ private fun ResultRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (track.lossless) {
+                if (track.hiRes || track.lossless || track.losslessVerified) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "SQ",
+                        when {
+                            track.hiRes -> "Hi-Res"
+                            track.losslessVerified -> "SQ"
+                            else -> "SQ?"
+                        },
                         fontSize = 9.sp,
                         color = Brand,
                         fontWeight = FontWeight.Bold,
@@ -505,7 +566,7 @@ private fun ResultRow(
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    track.artists,
+                    if (track.qualityLabel.isNotBlank()) "${track.artists} · ${track.qualityLabel}" else track.artists,
                     style = MaterialTheme.typography.bodySmall,
                     color = Text3,
                     maxLines = 1,

@@ -30,6 +30,7 @@ const resolve = useResolve()
 const cover = computed(() => props.tracks.find((t) => t.cover)?.cover || '')
 const playable = computed(() => props.tracks.filter((t) => t.url && !t.unresolved))
 const lossless = computed(() => props.tracks.filter((t) => t.lossless).length)
+const hiRes = computed(() => props.tracks.filter((t) => t.hi_res).length)
 /** 公开歌单带回来的是待匹配条目（没有直链），但点播放会自动去配，所以不能按「可播数」禁用 */
 const isPublic = computed(() => props.kind === 'public')
 const canPlay = computed(() => playable.value.length > 0 || (isPublic.value && props.tracks.length > 0))
@@ -85,7 +86,7 @@ function shuffleAll() {
           <span class="dot">·</span>
           <span>可播 {{ playable.length }}</span>
           <span class="dot">·</span>
-          <span class="detail__sq">无损 {{ lossless }}</span>
+          <span class="detail__sq">无损 {{ lossless }}<template v-if="hiRes"> · Hi-Res {{ hiRes }}</template></span>
         </template>
       </p>
 

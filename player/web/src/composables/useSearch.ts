@@ -2,6 +2,8 @@ import { computed, shallowRef } from 'vue'
 import { api } from '../api'
 import type { SearchPayload, Track } from '../api'
 import { useToast } from './useToast'
+import { useAudioQuality, qualityLabel } from './useAudioQuality'
+import type { AudioQualityMode } from './useAudioQuality'
 
 /**
  * 搜索是「先返回 token，再轮询」的模型：后端把先到的源先推上来，
@@ -12,6 +14,10 @@ const tracks = shallowRef<Track[]>([])
 const phase = shallowRef<'idle' | 'searching' | 'done'>('idle')
 const progressText = shallowRef('')
 const losslessCount = shallowRef(0)
+const hiResCount = shallowRef(0)
+const verifiedLosslessCount = shallowRef(0)
+const audioQuality = useAudioQuality()
+let activeQuality: AudioQualityMode = audioQuality.quality.value
 /** 默认展示全部结果；要只看无损用列表上方的 SQ 筛选 */
 const onlyLossless = shallowRef(false)
 /** 「更多音源」偏好：记住上次的选择，下次搜索自动沿用 */
@@ -31,8 +37,8 @@ const visible = computed(() => {
   // 「只看无损」由列表自身的筛选按钮管，这里只负责排序
   const list = tracks.value.slice()
   if (sortBy.value === 'lossless') {
-    // 无损优先；同档保持后端给的顺序（Array.sort 是稳定的）
-    list.sort((a, b) => Number(Boolean(b.lossless)) - Number(Boolean(a.lossless)))
+    // 真 Hi-Res 优先，其次已校验无损，再其次未校验无损；同档保持后端顺序
+    list.sort((a, b) => (b.quality_rank ?? Number(Boolean(b.lossless))) - (a.quality_rank ?? Number(Boolean(a.lossless))))
   } else if (sortBy.value === 'duration') {
     list.sort((a, b) => (a.duration || 1e9) - (b.duration || 1e9))
   }
@@ -59,20 +65,24 @@ async function run(q: string, more = moreSources.value) {
   // 同样的词、同样的音源范围，正在搜就别再发起一次。
   // 连按回车会瞬间堆出好几个完整搜索任务，服务端并发被自己挤满，
   // 结果反而是「越按越慢、越按越空」。
-  if (text === keyword.value && more === moreSources.value && phase.value === 'searching') return
+  if (text === keyword.value && more === moreSources.value && audioQuality.quality.value === activeQuality && phase.value === 'searching') return
   stopPoll()
   const myRun = ++runSeq
+  activeQuality = audioQuality.quality.value
   keyword.value = text
   tracks.value = []
   losslessCount.value = 0
+  hiResCount.value = 0
+  verifiedLosslessCount.value = 0
   degraded.value = false
   moreSources.value = more
   localStorage.setItem(MORE_KEY, more ? '1' : '0')
   phase.value = 'searching'
-  progressText.value = more ? '正在并发搜索全部音源（含第三方站）…' : '正在并发搜索各音源…'
+  const prefText = activeQuality === 'smart' ? '' : ` · 音质偏好：${qualityLabel(activeQuality)}（等全部结果后校验）`
+  progressText.value = (more ? '正在并发搜索全部音源（含第三方站）' : '正在并发搜索各音源') + prefText + '…'
 
   try {
-    const { token, sources } = await api.startSearch(text, more)
+    const { token, sources } = await api.startSearch(text, more, activeQuality)
     // 这期间用户又搜了一次：这一轮作废
     if (myRun !== runSeq) return
     sourceCount.value = sources?.length ?? 0
@@ -95,7 +105,10 @@ async function run(q: string, more = moreSources.value) {
           return
         }
         tracks.value = data.tracks || []
-        losslessCount.value = (data as { lossless?: number }).lossless ?? 0
+        const gotLossless = data.tracks?.filter((t) => t.lossless).length ?? 0
+        losslessCount.value = data.lossless_count ?? data.lossless_got ?? gotLossless
+        hiResCount.value = data.hires_count ?? data.tracks?.filter((t) => t.hi_res).length ?? 0
+        verifiedLosslessCount.value = data.verified_lossless_count ?? data.tracks?.filter((t) => t.lossless_verified).length ?? 0
         if (data.status === 'running') {
           // 音源名后端已经换中文了；手机上列太长会折成四行，只报前三个 + 总数
           const waiting = (data.pending || []).filter(Boolean)
@@ -111,15 +124,18 @@ async function run(q: string, more = moreSources.value) {
         phase.value = 'done'
         const total = data.tracks?.length ?? 0
         const flac = data.tracks?.filter((t) => t.lossless).length ?? 0
-        losslessCount.value = flac
+        losslessCount.value = data.lossless_count ?? flac
+        hiResCount.value = data.hires_count ?? (data.tracks?.filter((t) => t.hi_res).length ?? 0)
+        verifiedLosslessCount.value = data.verified_lossless_count ?? (data.tracks?.filter((t) => t.lossless_verified).length ?? 0)
         degraded.value = Boolean((data as { degraded?: boolean }).degraded)
         if (degraded.value) {
           progressText.value = '音源暂时没响应，没有结果'
           useToast().push('音源被限流了，点「重试」再搜一次', true)
           return
         }
-        progressText.value = `命中 ${total} 条 · 无损 ${flac} 条 · ${((data.elapsed_ms ?? 0) / 1000).toFixed(1)}s`
-        useToast().push(`「${text}」命中 ${total} 条，无损 ${flac} 条`)
+        const prefNote = activeQuality === 'smart' ? '智能' : qualityLabel(activeQuality)
+        progressText.value = `命中 ${total} 条 · 已校验无损 ${verifiedLosslessCount.value} 条 · Hi-Res ${hiResCount.value} 条 · ${prefNote} · ${((data.elapsed_ms ?? 0) / 1000).toFixed(1)}s`
+        useToast().push(`「${text}」命中 ${total} 条，已校验无损 ${verifiedLosslessCount.value} 条，Hi-Res ${hiResCount.value} 条`)
       } catch (err) {
         window.clearInterval(myTimer)
         if (pollTimer === myTimer) pollTimer = undefined
@@ -177,6 +193,13 @@ export function useSearch() {
     await run(keyword.value, !moreSources.value)
   }
 
+  /** 切换音质偏好；已有搜索词就立即用新偏好重搜，让用户看到不同档位的结果 */
+  function setQuality(value: AudioQualityMode) {
+    if (audioQuality.quality.value === value) return
+    audioQuality.setQuality(value)
+    if (keyword.value) void run(keyword.value, moreSources.value)
+  }
+
   return {
     keyword,
     tracks,
@@ -184,6 +207,11 @@ export function useSearch() {
     phase,
     progressText,
     losslessCount,
+    hiResCount,
+    verifiedLosslessCount,
+    quality: audioQuality.quality,
+    qualityOptions: audioQuality.options,
+    setQuality,
     onlyLossless,
     moreSources,
     sourceCount,

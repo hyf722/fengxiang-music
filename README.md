@@ -13,6 +13,7 @@
 ## 它能做什么
 
 - **搜索与播放**：多源并发搜索、分页/更多结果、无损与 SQ 标记、播放队列、切歌与进度控制。
+- **真无损校验与音质分层**：读取 FLAC STREAMINFO / WAV fmt / MPEG 帧头，识别假无损；显示真实采样率与位深；支持智能、音质优先、仅无损、仅 Hi-Res 四种偏好（见 [docs/AUDIO_QUALITY.md](docs/AUDIO_QUALITY.md)）。
 - **账号与收藏**：登录/邀请码注册、服务端收藏同步、历史与本地歌单同步。
 - **平台歌单**：扫码绑定支持的平台账号，读取歌单并把曲目匹配到可用音源（不同平台接口可用性取决于第三方服务与合规授权）。
 - **下载与缓存**：下载任务、服务器缓存音频，Web/移动/桌面端共享登录态。
@@ -109,9 +110,12 @@ Debug 包默认允许在局域网使用 HTTP 调试；正式包只允许 HTTPS�
 
 ```powershell
 dotnet test pc-native\FengxiangMusic.sln -c Debug
+python -m unittest discover -s player\tests -p "test_audio_quality.py" -v
 cd android-native; gradle testDebugUnitTest
 cd ..\player\web; pnpm run build
 ```
+
+> 音质偏好：`smart` 速度优先并避开已识别的假无损；`high` 多等几秒比较各源真实规格；`lossless`/`hires` 只返回通过文件头校验的真无损/Hi-Res，可能没有结果。当前只对 FLAC、PCM/float WAV 与 MP3 文件头作可靠判定；不改变原音频流、不重编码。
 
 私有部署记录、账号数据、验收日志和内部服务器配置不随本开源仓库发布。
 

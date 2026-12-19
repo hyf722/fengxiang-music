@@ -8,7 +8,8 @@ player/.deploy-notes.txt
 player/downloads/
 player/outputs/
 player/outputs.json
-data/
+# Only runtime data directories (never source packages named data/):
+/data/
 
 # ---- Environment / keys / signing ----
 .env
@@ -29,7 +30,7 @@ android-native/shiyin-native.apk
 **/downloads.json
 **/settings.json
 **/session.dat
-**/data/
+# (removed broad **/data/: it would hide android-native/.../data/*.kt source files)
 *.sqlite
 *.db
 *.log

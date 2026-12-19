@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Playlist, Track } from '../api'
 import { useToast } from './useToast'
 import { formatEta } from '../utils/format'
+import { useAudioQuality } from './useAudioQuality'
 
 /**
  * 登录 + 歌单：登录态来自后端 .sessions.json，
@@ -16,6 +17,8 @@ interface MatchPayload {
   total: number
   matched: number
   lossless: number
+  hires?: number
+  quality?: string
   reused?: number
   rest?: number
   window?: number
@@ -50,6 +53,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
 const trackKey = (t: Track) => `${t.origin_title || t.title}::${t.origin_artists || t.artists}`
 
 export function useAccount() {
+  const audioQuality = useAudioQuality()
   const loggedIn = computed(() => Object.keys(sessions.value).length > 0)
   const nickname = computed(
     () =>
@@ -108,7 +112,7 @@ export function useAccount() {
       playlistTracks.value = res.tracks || []
       matchProgress.value = `共 ${res.count} 首，读取匹配结果…`
 
-      const job = await api.startMatch(provider, playlist.id, force, MATCH_WINDOW)
+      const job = await api.startMatch(provider, playlist.id, force, MATCH_WINDOW, audioQuality.quality.value)
       matchToken.value = job.token
       matchRest.value = job.rest
       if (job.reused) useToast().push(`复用 ${job.reused} 首已匹配结果，本次补 ${job.todo} 首`)
@@ -133,7 +137,7 @@ export function useAccount() {
           d.done > job.reused && windowLeft > 0
             ? ` · 本批约剩 ${formatEta((elapsedMs / finished) * windowLeft)}`
             : ''
-        matchProgress.value = `已匹配 ${d.done}/${d.total} · 无损 ${d.lossless}${eta}`
+      matchProgress.value = `已匹配 ${d.done}/${d.total} · 无损 ${d.lossless}${d.hires ? ` · Hi-Res ${d.hires}` : ''}${eta}`
         matchRest.value = (d as { rest?: number }).rest ?? 0
         if (d.status === 'done') {
           matching.value = false
@@ -173,7 +177,7 @@ export function useAccount() {
         }
         const byKey = new Map(d.tracks.map((t) => [trackKey(t), t]))
         playlistTracks.value = playlistTracks.value.map((t) => byKey.get(trackKey(t)) ?? t)
-        matchProgress.value = `已匹配 ${d.done}/${d.total} · 无损 ${d.lossless}`
+      matchProgress.value = `已匹配 ${d.done}/${d.total} · 无损 ${d.lossless}${d.hires ? ` · Hi-Res ${d.hires}` : ''}`
         matchRest.value = (d as { rest?: number }).rest ?? 0
         if (d.status === 'done') {
           matching.value = false

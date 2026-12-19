@@ -6,6 +6,8 @@ import { useSettings } from '../composables/useSettings'
 import { useSearch } from '../composables/useSearch'
 import { useToast } from '../composables/useToast'
 import { useAuth } from '../composables/useAuth'
+import { useAudioQuality, AUDIO_QUALITY_OPTIONS } from '../composables/useAudioQuality'
+import type { AudioQualityMode } from '../composables/useAudioQuality'
 import { api } from '../api'
 import DownloadQr from './DownloadQr.vue'
 
@@ -14,6 +16,10 @@ const open = defineModel<boolean>({ default: false })
 const store = useSettings()
 const search = useSearch()
 const auth = useAuth()
+const audioQuality = useAudioQuality()
+function onQualityChange(value: string) {
+  audioQuality.setQuality(value as AudioQualityMode)
+}
 const { push } = useToast()
 
 const host = computed(() => location.host)
@@ -150,6 +156,20 @@ function doClear() {
 
           <section class="group">
             <h3 class="group__title">搜索</h3>
+            <label class="row quality-row">
+              <span class="row__text">
+                <span class="row__name">音质偏好</span>
+                <span class="row__desc">对搜索、点播补源和歌单匹配生效。仅无损/仅 Hi-Res 会校验真实文件头，假无损不会放行；已打开的歌单可点「重新匹配」按新偏好重跑。</span>
+              </span>
+              <select
+                class="quality-select"
+                :value="audioQuality.quality.value"
+                @change="onQualityChange(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="o in AUDIO_QUALITY_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
+            </label>
+            <p class="note">音质优先：多等几秒比较各源真实规格；仅 Hi-Res：只接受真实高于 CD 规格且通过校验的音源，结果可能更少。</p>
             <label class="row">
               <span class="row__text">
                 <span class="row__name">默认开启「更多音源」</span>
@@ -288,6 +308,17 @@ function doClear() {
 .row__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .row__name { font-size: 13px; color: var(--text-2); }
 .row__desc { font-size: 11px; color: var(--text-5); line-height: 1.6; }
+.quality-row { margin-bottom: 14px; }
+.quality-select {
+  flex: none;
+  min-width: 108px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font-size: 12px;
+}
 
 .switch {
   flex: none;

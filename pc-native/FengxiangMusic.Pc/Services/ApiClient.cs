@@ -32,6 +32,8 @@ public sealed class ApiClient : IDisposable
     private readonly SessionStore _sessionStore;
 
     public Uri BaseUri { get; }
+    /// <summary>音质偏好：smart / high / lossless / hires。由设置页写入，随搜索、点播和平台歌单匹配请求发送。</summary>
+    public string AudioQuality { get; set; } = "smart";
 
     public ApiClient(SessionStore sessionStore, Uri? baseUri = null)
     {
@@ -112,7 +114,7 @@ public sealed class ApiClient : IDisposable
     public async Task<PlatformMatchStartResponse> StartPlatformPlaylistMatchAsync(
         string provider, string playlistId, bool force = false, int limit = 24, CancellationToken ct = default)
     {
-        var url = $"api/playlist/{Uri.EscapeDataString(provider)}/{Uri.EscapeDataString(playlistId)}/match?limit={limit}{(force ? "&force=1" : "")}";
+        var url = $"api/playlist/{Uri.EscapeDataString(provider)}/{Uri.EscapeDataString(playlistId)}/match?limit={limit}{(force ? "&force=1" : "")}&quality={Uri.EscapeDataString(AudioQuality)}";
         return await PostJsonAsync<PlatformMatchStartResponse>(url, new { }, ct).ConfigureAwait(false);
     }
 
@@ -144,7 +146,7 @@ public sealed class ApiClient : IDisposable
     }
 
     public async Task<SearchStartResponse> StartSearchAsync(string query, bool more = false, CancellationToken ct = default)
-        => await GetAsync<SearchStartResponse>($"api/search?q={Uri.EscapeDataString(query)}{(more ? "&more=1" : "")}", ct).ConfigureAwait(false);
+        => await GetAsync<SearchStartResponse>($"api/search?q={Uri.EscapeDataString(query)}{(more ? "&more=1" : "")}&quality={Uri.EscapeDataString(AudioQuality)}", ct).ConfigureAwait(false);
 
     public async Task<SearchPayload> GetSearchResultAsync(string token, CancellationToken ct = default)
     {
@@ -166,6 +168,7 @@ public sealed class ApiClient : IDisposable
             mid = track.Mid,
             origin_album_mid = track.OriginAlbumMid,
             fresh = fresh ? 1 : 0,
+            quality = AudioQuality,
         };
         return await PostJsonAsync<MatchOneResponse>("api/match/one", body, ct).ConfigureAwait(false);
     }
@@ -174,7 +177,7 @@ public sealed class ApiClient : IDisposable
     {
         var title = Uri.EscapeDataString(string.IsNullOrWhiteSpace(track.OriginTitle) ? track.Title : track.OriginTitle);
         var artists = Uri.EscapeDataString(string.IsNullOrWhiteSpace(track.OriginArtists) ? track.Artists : track.OriginArtists);
-        return await GetAsync<MatchOneResponse>($"api/match/one?title={title}&artists={artists}", ct).ConfigureAwait(false);
+        return await GetAsync<MatchOneResponse>($"api/match/one?title={title}&artists={artists}&quality={Uri.EscapeDataString(AudioQuality)}", ct).ConfigureAwait(false);
     }
 
     public async Task<FavoritesResponse> GetFavoritesAsync(CancellationToken ct = default)

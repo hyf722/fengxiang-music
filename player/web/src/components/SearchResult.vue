@@ -7,6 +7,7 @@ import { usePlayer } from '../composables/usePlayer'
 import { useFavorites } from '../composables/useFavorites'
 import { useVersions } from '../composables/useVersions'
 import { useSearch } from '../composables/useSearch'
+import type { AudioQualityMode } from '../composables/useAudioQuality'
 import { useSelection } from '../composables/useSelection'
 import { useToast } from '../composables/useToast'
 import { useLongPress, syntheticMouse } from '../composables/useLongPress'
@@ -30,10 +31,15 @@ const versions = useVersions()
 const search = useSearch()
 const { push } = useToast()
 
-type Filter = 'all' | 'lossless' | 'by-source'
+type Filter = 'all' | 'lossless' | 'hires' | 'by-source'
 const filter = defineModel<Filter>('filter', { default: 'all' })
 
 const losslessCount = computed(() => props.tracks.filter((t) => t.lossless).length)
+const hiResCount = computed(() => props.tracks.filter((t) => t.hi_res).length)
+const qualityModel = computed<AudioQualityMode>({
+  get: () => search.quality.value,
+  set: (v) => search.setQuality(v),
+})
 
 const grouped = computed(() => {
   const map = new Map<string, Track[]>()
@@ -45,7 +51,11 @@ const grouped = computed(() => {
   return [...map.entries()].sort((a, b) => b[1].length - a[1].length)
 })
 
-const shown = computed(() => (filter.value === 'lossless' ? props.tracks.filter((t) => t.lossless) : props.tracks))
+const shown = computed(() => {
+  if (filter.value === 'lossless') return props.tracks.filter((t) => t.lossless)
+  if (filter.value === 'hires') return props.tracks.filter((t) => t.hi_res)
+  return props.tracks
+})
 const playingId = computed(() => (player.playing.value ? player.current.value?.id : null))
 
 /* ---------------- 多选（和歌单列表共用同一套逻辑） ---------------- */
@@ -115,7 +125,17 @@ function batchAdd() {
       <button class="pill" :class="{ 'pill--on': filter === 'lossless' }" @click="filter = 'lossless'">
         <span class="tag-flac">SQ</span> 无损 {{ losslessCount }}
       </button>
+      <button class="pill" :class="{ 'pill--on': filter === 'hires' }" title="只显示通过文件头校验、真实规格高于 CD 的 Hi-Res" @click="filter = 'hires'">
+        <span class="tag-hires">Hi-Res</span> {{ hiResCount }}
+      </button>
       <button class="pill" :class="{ 'pill--on': filter === 'by-source' }" @click="filter = 'by-source'">按音源</button>
+
+      <label class="quality-pref" title="音质偏好，会按新偏好重新搜索">
+        <span>音质</span>
+        <select v-model="qualityModel" class="sort quality-select">
+          <option v-for="o in search.qualityOptions" :key="o.value" :value="o.value" :title="o.hint">{{ o.label }}</option>
+        </select>
+      </label>
 
       <!-- 排序：无损顶上来 / 短的排前面 -->
       <select v-model="search.sortBy.value" class="sort" title="结果排序">
@@ -155,6 +175,11 @@ function batchAdd() {
         <p>音源暂时没响应，这次没搜到东西。</p>
         <button class="empty__retry" @click="search.run(keyword)">重试</button>
       </template>
+      <template v-else-if="search.phase.value === 'done' && search.quality.value !== 'smart'">
+        <p>「{{ search.quality.value === 'hires' ? '仅 Hi-Res' : '仅无损' }}」下没有通过文件头校验的结果。</p>
+        <p class="empty__hint">可以先切回「智能」再试；Hi-Res 音源本身更少见。也可在设置里换成「音质优先」。</p>
+        <button class="empty__retry" @click="search.setQuality('smart')">切回智能</button>
+      </template>
       <p v-else>{{ keyword ? '没有找到结果，换个关键词试试' : '输入歌名或歌手，回车开始搜索' }}</p>
     </div>
 
@@ -173,7 +198,9 @@ function batchAdd() {
                 <span class="mini__title ellipsis">{{ t.title }}</span>
                 <span class="mini__sub ellipsis">{{ t.artists }}</span>
               </span>
-              <span v-if="t.lossless" class="tag-flac">SQ</span>
+              <span v-if="t.hi_res" class="tag-hires">Hi-Res</span>
+              <span v-else-if="t.lossless_verified" class="tag-flac" :title="t.quality_label">SQ</span>
+              <span v-else-if="t.lossless" class="tag-flac tag-unverified" title="尚未通过文件头校验">SQ?</span>
             </button>
           </div>
         </section>
@@ -229,7 +256,9 @@ function batchAdd() {
             <span class="row__text">
               <span class="row__title">
                 <span class="ellipsis">{{ t.title }}</span>
-                <span v-if="t.lossless" class="tag-flac">SQ</span>
+                <span v-if="t.hi_res" class="tag-hires" :title="t.quality_label">Hi-Res</span>
+                <span v-else-if="t.lossless_verified" class="tag-flac" :title="t.quality_label">SQ</span>
+                <span v-else-if="t.lossless" class="tag-flac tag-unverified" title="尚未通过文件头校验">SQ?</span>
                 <button
                   v-if="versions.countIn(t, tracks) > 1"
                   class="version-badge"
@@ -239,7 +268,7 @@ function batchAdd() {
                   {{ versions.countIn(t, tracks) }} 版本
                 </button>
               </span>
-              <span class="row__sub ellipsis">{{ t.artists }}</span>
+              <span class="row__sub ellipsis">{{ t.artists }}<template v-if="t.quality_label"> · {{ t.quality_label }}</template></span>
             </span>
           </span>
 
@@ -330,6 +359,15 @@ function batchAdd() {
   outline: none;
 }
 .sort:hover { border-color: var(--brand); color: var(--brand); }
+.quality-pref { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-4); }
+.quality-select { color: var(--text-2); }
+.tag-hires {
+  display: inline-flex; align-items: center; height: 16px; padding: 0 5px;
+  border: 1px solid color-mix(in srgb, #d89a38 60%, var(--line)); border-radius: 3px;
+  color: #b9791a; font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.tag-unverified { opacity: 0.55; border-style: dashed; }
+.empty__hint { margin: -4px 0 0; font-size: 11px; color: var(--text-5); }
 
 .head,
 .row {
