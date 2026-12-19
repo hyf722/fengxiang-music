@@ -145,8 +145,8 @@ public sealed class ApiClient : IDisposable
         await EnsureSuccessAsync(res, ct).ConfigureAwait(false);
     }
 
-    public async Task<SearchStartResponse> StartSearchAsync(string query, bool more = false, CancellationToken ct = default)
-        => await GetAsync<SearchStartResponse>($"api/search?q={Uri.EscapeDataString(query)}{(more ? "&more=1" : "")}&quality={Uri.EscapeDataString(AudioQuality)}", ct).ConfigureAwait(false);
+    public async Task<SearchStartResponse> StartSearchAsync(string query, bool more = false, CancellationToken ct = default, string? quality = null)
+        => await GetAsync<SearchStartResponse>($"api/search?q={Uri.EscapeDataString(query)}{(more ? "&more=1" : "")}&quality={Uri.EscapeDataString(quality ?? AudioQuality)}", ct).ConfigureAwait(false);
 
     public async Task<SearchPayload> GetSearchResultAsync(string token, CancellationToken ct = default)
     {

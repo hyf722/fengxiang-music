@@ -31,7 +31,7 @@ const emit = defineEmits<{
   opened: [provider: Provider, id: string, name: string, force: boolean]
   favorites: []
   bind: []
-  navigate: [view: 'discover' | 'search' | 'playlist' | 'favorite' | 'account' | 'downloads']
+  navigate: [view: 'discover' | 'search' | 'hires' | 'playlist' | 'favorite' | 'account' | 'downloads']
   openLocal: [id: string]
   createLocal: []
   renameLocal: [id: string, name: string]
@@ -102,6 +102,15 @@ const boundProviders = computed(() => {
       <button class="nav__item" :class="{ 'nav__item--on': props.view === 'search' }" @click="emit('navigate', 'search')">
         <AppIcon name="search" :size="17" />
         <span>搜索</span>
+      </button>
+      <button
+        class="nav__item nav__item--hires"
+        :class="{ 'nav__item--on': props.view === 'hires' }"
+        title="高规格在线音乐 · 真无损 / Hi-Res 在线入口"
+        @click="emit('navigate', 'hires')"
+      >
+        <AppIcon name="wave" :size="17" />
+        <span>高规格音乐</span>
       </button>
       <button class="nav__item" :class="{ 'nav__item--on': props.view === 'favorite' }" @click="emit('navigate', 'favorite')">
         <AppIcon name="heart" :size="17" />
@@ -283,6 +292,9 @@ const boundProviders = computed(() => {
 }
 .nav__item:hover { background: var(--bg-hover); color: var(--text-2); }
 .nav__item--on { background: var(--brand-soft); color: var(--brand); font-weight: 500; }
+.nav__item--hires { color: #d8ad69; }
+.nav__item--hires:hover { color: #f0cd8a; background: rgba(224,166,60,.08); }
+.nav__item--hires.nav__item--on { color: #f0cd8a; background: rgba(224,166,60,.13); }
 .nav__count { margin-left: auto; font-size: 11px; color: var(--text-4); }
 
 .section { margin-top: 6px; }

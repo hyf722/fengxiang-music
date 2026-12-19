@@ -187,6 +187,12 @@ fun AppRoot() {
                         Route.Home -> HomeScreen(
                             onOpenSearch = { searchSeed = ""; stack.add(Route.Search) },
                             onSearchKeyword = { kw -> searchSeed = kw; stack.add(Route.Search) },
+                            onOpenHiRes = {
+                                // 直达「高规格在线音乐」：默认严格 Hi-Res 校验，使用流行歌手示例便于首次看到结果。
+                                Api.setQuality("hires")
+                                searchSeed = "周杰伦"
+                                stack.add(Route.Search)
+                            },
                             onOpenDetail = { stack.add(it) },
                         )
 

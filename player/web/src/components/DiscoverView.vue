@@ -18,6 +18,7 @@ const emit = defineEmits<{
   importUrl: []
   openPlaylist: [provider: string, id: string]
   openPublic: [provider: string, id: string, name: string]
+  openHires: []
 }>()
 
 const { keywords, playlists, sources, sodaCards, loading, error, refresh } = useDiscover()
@@ -172,6 +173,9 @@ function fmtCount(n: number): string {
         </button>
         <button class="btn hero__btn" @click="emit('importUrl')">
           <AppIcon name="cloud" :size="14" />导入歌单
+        </button>
+        <button class="btn hero__btn hires-entry" title="高规格在线音乐：真无损 / Hi-Res，通过真实文件头校验" @click="emit('openHires')">
+          <AppIcon name="wave" :size="14" />高规格在线音乐
         </button>
       </div>
     </section>
@@ -355,6 +359,8 @@ function fmtCount(n: number): string {
 .hero__sub { margin: 6px 0 0; font-size: 12px; color: var(--text-4); }
 .hero__actions { display: flex; gap: 10px; flex: none; }
 .hero__btn { height: 34px; }
+.hires-entry { color: #e5ba74; border-color: rgba(224,166,60,.46); background: rgba(224,166,60,.07); }
+.hires-entry:hover { color: #211a0d; background: #d9a44e; border-color: #d9a44e; }
 
 /* 手机上横幅改成上下排：文字一行、按钮一行，别把标题挤成竖排 */
 @media (max-width: 768px) {

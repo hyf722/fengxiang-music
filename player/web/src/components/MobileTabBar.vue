@@ -7,7 +7,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  navigate: [view: 'discover' | 'search' | 'favorite' | 'library' | 'account']
+  navigate: [view: 'discover' | 'search' | 'hires' | 'favorite' | 'library' | 'account']
 }>()
 
 const favs = useFavorites()
@@ -16,6 +16,7 @@ const favCount = favs.count
 const TABS = [
   { key: 'discover' as const, label: '发现', icon: 'disc' as const },
   { key: 'search' as const, label: '搜索', icon: 'search' as const },
+  { key: 'hires' as const, label: '高规格', icon: 'wave' as const },
   { key: 'favorite' as const, label: '喜欢', icon: 'heart' as const },
   { key: 'library' as const, label: '歌单', icon: 'list' as const },
   { key: 'account' as const, label: '我的', icon: 'user' as const },

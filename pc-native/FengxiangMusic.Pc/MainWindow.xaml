@@ -29,6 +29,11 @@
                 <DataTrigger Binding="{Binding IsPlayer}" Value="True"><Setter Property="Background" Value="{StaticResource SidebarActiveBrush}"/></DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="HiResNav" TargetType="Button" BasedOn="{StaticResource NavButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHiRes}" Value="True"><Setter Property="Background" Value="#2B2318"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="FavoritesNav" TargetType="Button" BasedOn="{StaticResource NavButton}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsFavorites}" Value="True"><Setter Property="Background" Value="{StaticResource SidebarActiveBrush}"/></DataTrigger>
@@ -290,6 +295,12 @@
                                     <TextBlock Text="推荐" Foreground="{StaticResource TextBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
+                            <Button Style="{StaticResource HiResNav}" Command="{Binding NavigateCommand}" CommandParameter="hires" AutomationProperties.Name="高规格在线音乐" ToolTip="高规格在线音乐：真无损 / Hi-Res 在线校验入口">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconExplore}" Fill="{StaticResource GoldBrush}"/>
+                                    <TextBlock Text="高规格在线音乐" Foreground="{StaticResource GoldBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                             <Button Style="{StaticResource ModesNav}" Foreground="{StaticResource Text2Brush}" Command="{Binding NavigateCommand}" CommandParameter="modes" AutomationProperties.Name="听歌模式">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconExplore}"/>
@@ -478,6 +489,7 @@
                                                 <TextBlock Text="打开歌单" Foreground="{StaticResource OnBrandBrush}" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
+                                        <Button Style="{StaticResource LinkButton}" Content="高规格在线音乐 · 真无损 / Hi-Res" Command="{Binding OpenHiResCommand}" HorizontalAlignment="Left" Foreground="{StaticResource GoldBrush}" FontSize="12" Margin="2,12,0,0" Padding="0" ToolTip="通过真实文件头校验的高规格在线音乐" AutomationProperties.Name="高规格在线音乐"/>
                                     </StackPanel>
                                     <Border Grid.Column="1" Height="246" Width="246" CornerRadius="14" ClipToBounds="True">
                                         <Border.Background>
@@ -780,6 +792,44 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 高规格在线音乐：从在线源直接找通过真实文件头校验的真无损 / Hi-Res -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHiRes, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Margin="0,4,0,18">
+                                <Border CornerRadius="14" Padding="22" Background="#1B1A17" BorderBrush="#5A4726" BorderThickness="1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="HIGH-RES ONLINE" Foreground="{StaticResource GoldBrush}" FontSize="10" FontWeight="Bold"/>
+                                            <TextBlock Text="高规格在线音乐" Foreground="{StaticResource TextBrush}" FontSize="24" FontWeight="SemiBold" Margin="0,7,0,0"/>
+                                            <TextBlock Text="从在线音源中读取真实文件头，只展示通过校验的真无损与 Hi-Res；先验真，再按真实采样率、位深排序。" Foreground="{StaticResource Text3Brush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#26231C" CornerRadius="10" Padding="12,8" VerticalAlignment="Center">
+                                            <StackPanel>
+                                                <TextBlock Text="Hi-Res" Foreground="{StaticResource GoldBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                                <TextBlock Text="24bit / 高于 CD 规格" Foreground="#A9926C" FontSize="10" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid Margin="0,16,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="190"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding HiResKeyword, UpdateSourceTrigger=PropertyChanged}" Height="36" Padding="12,8" FontSize="12" Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource PanelAltBrush}" BorderThickness="1" VerticalContentAlignment="Center" AutomationProperties.Name="高规格音乐搜索词"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding HiResScopeOptions}" SelectedIndex="{Binding HiResScopeIndex}" Height="36" Margin="8,0,0,0" Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" AutomationProperties.Name="高规格范围"/>
+                                    <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Content="{Binding HiResSearchText}" Command="{Binding HiResSearchCommand}" Margin="8,0,0,0" Padding="18,8" AutomationProperties.Name="搜索高规格音乐"/>
+                                </Grid>
+                                <TextBlock Text="当前只读取文件头作真格式校验，不解码整曲；在线音源可用性和曲库会波动。Hi-Res 指已校验真无损且位深 &gt; 16bit 或采样率 &gt; 44.1kHz。" Foreground="{StaticResource Text4Brush}" FontSize="10.5" Margin="2,8,0,0" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding HiResStatus}" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="2,13,0,10" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding HiResResults}" ItemTemplate="{StaticResource TrackTemplate}"/>
                             </StackPanel>
                         </ScrollViewer>
 

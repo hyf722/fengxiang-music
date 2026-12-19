@@ -9,7 +9,7 @@ using FengxiangMusic.Pc.Services;
 
 namespace FengxiangMusic.Pc.ViewModels;
 
-public enum AppPage { Discover, Playlist, Search, Favorites, History, Downloads, Settings, Player, Modes, Platform }
+public enum AppPage { Discover, Playlist, Search, Favorites, History, Downloads, Settings, Player, Modes, Platform, HiRes }
 
 public sealed class MainViewModel : ObservableObject
 {
@@ -61,6 +61,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<Track> PlaylistTracks { get; } = [];
     public ObservableCollection<Track> SearchResults { get; } = [];
     public ObservableCollection<Track> SearchSuggestions { get; } = [];
+    public ObservableCollection<Track> HiResResults { get; } = [];
     public ObservableCollection<Track> Favorites { get; } = [];
     public ObservableCollection<Track> History { get; } = [];
     public ObservableCollection<DownloadItem> Downloads { get; } = [];
@@ -107,6 +108,7 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(IsPlayer));
             OnPropertyChanged(nameof(IsModes));
             OnPropertyChanged(nameof(IsPlatform));
+            OnPropertyChanged(nameof(IsHiRes));
         }
     }
     public bool IsDiscover => Page == AppPage.Discover;
@@ -119,6 +121,7 @@ public sealed class MainViewModel : ObservableObject
     public bool IsPlayer => Page == AppPage.Player;
     public bool IsModes => Page == AppPage.Modes;
     public bool IsPlatform => Page == AppPage.Platform;
+    public bool IsHiRes => Page == AppPage.HiRes;
 
     // ---- 平台账号 / 平台歌单 UI 状态 ----
     public string PlatformPlaylistsMessage
@@ -251,6 +254,26 @@ public sealed class MainViewModel : ObservableObject
             StatusText = $"音质偏好已切换为「{AudioQualityOptions[value]}」；已打开的歌单可点「重新匹配」按新偏好重跑";
         }
     }
+    private string _hiResKeyword = "周杰伦";
+    public string HiResKeyword { get => _hiResKeyword; set => SetProperty(ref _hiResKeyword, value); }
+    public IReadOnlyList<string> HiResScopeOptions { get; } = ["仅 Hi-Res（高于 CD）", "真无损（含 Hi-Res）"];
+    private int _hiResScopeIndex;
+    public int HiResScopeIndex
+    {
+        get => _hiResScopeIndex;
+        set { if (SetProperty(ref _hiResScopeIndex, value)) OnPropertyChanged(nameof(HiResSearchText)); }
+    }
+    private bool _hiResBusy;
+    public bool HiResBusy
+    {
+        get => _hiResBusy;
+        private set { if (SetProperty(ref _hiResBusy, value)) OnPropertyChanged(nameof(HiResSearchText)); }
+    }
+    public string HiResSearchText => _hiResBusy ? "校验中…" : _hiResScopeIndex == 0 ? "搜索 Hi-Res" : "搜索真无损";
+    private string _hiResStatus = "";
+    public string HiResStatus { get => _hiResStatus; private set => SetProperty(ref _hiResStatus, value); }
+    private int _hiResSeq;
+    private bool _hiResLoaded;
     private long _position;
     public long Position { get => _position; private set { if (SetProperty(ref _position, value)) OnPropertyChanged(nameof(PositionText)); } }
     private long _duration;
@@ -293,6 +316,8 @@ public sealed class MainViewModel : ObservableObject
     public IAsyncRelayCommand LoadMorePlatformMatchesCommand { get; }
     public IAsyncRelayCommand RematchPlatformPlaylistCommand { get; }
     public IAsyncRelayCommand SearchCommand { get; }
+    public IAsyncRelayCommand OpenHiResCommand { get; }
+    public IAsyncRelayCommand HiResSearchCommand { get; }
     public IAsyncRelayCommand<Track> PlayTrackCommand { get; }
     public IAsyncRelayCommand PlayAllCommand { get; }
     public IAsyncRelayCommand ToggleCommand { get; }
@@ -339,6 +364,8 @@ public sealed class MainViewModel : ObservableObject
         LoadMorePlatformMatchesCommand = new AsyncRelayCommand(LoadMorePlatformMatchesAsync);
         RematchPlatformPlaylistCommand = new AsyncRelayCommand(RematchPlatformPlaylistAsync);
         SearchCommand = new AsyncRelayCommand(SearchAsync);
+        OpenHiResCommand = new AsyncRelayCommand(OpenHiResAsync);
+        HiResSearchCommand = new AsyncRelayCommand(RunHiResSearchAsync);
         PlayTrackCommand = new AsyncRelayCommand<Track>(PlayTrackAsync);
         PlayAllCommand = new AsyncRelayCommand(PlayAllAsync);
         ToggleCommand = new AsyncRelayCommand(async () => { _player.Toggle(); await Task.CompletedTask; });
@@ -624,12 +651,63 @@ public sealed class MainViewModel : ObservableObject
         finally { if (seq == _searchSeq) Busy = false; }
     }
 
+    private async Task OpenHiResAsync()
+    {
+        Page = AppPage.HiRes;
+        StatusText = "高规格在线音乐";
+        if (!_hiResLoaded) await RunHiResSearchAsync();
+    }
+
+    /// <summary>高规格在线音乐入口：直接按搜索接口的严格 quality 模式拉取并展示，默认找周杰伦的 Hi-Res 样例。</summary>
+    private async Task RunHiResSearchAsync()
+    {
+        var q = HiResKeyword.Trim();
+        if (q.Length == 0) { HiResStatus = "请输入歌曲、歌手或专辑名称"; return; }
+        var seq = ++_hiResSeq;
+        HiResBusy = true;
+        HiResStatus = HiResScopeIndex == 0 ? "正在寻找并通过文件头校验 Hi-Res 音源…" : "正在寻找并通过文件头校验真无损音源…";
+        HiResResults.Clear();
+        try
+        {
+            var quality = HiResScopeIndex == 0 ? "hires" : "lossless";
+            var start = await Api.StartSearchAsync(q, false, CancellationToken.None, quality);
+            for (var i = 0; i < 110; i++)
+            {
+                await Task.Delay(450);
+                if (seq != _hiResSeq) return;
+                var res = await Api.GetSearchResultAsync(start.Token);
+                if (seq != _hiResSeq) return;
+                if (res.Status != "done") continue;
+                var hi = 0;
+                var cd = 0;
+                foreach (var track in res.Tracks)
+                {
+                    track.Cover = Api.ResolveImageUrl(track.Cover);
+                    HiResResults.Add(track);
+                    if (track.HiRes) hi++;
+                    else if (track.LosslessVerified) cd++;
+                }
+                _hiResLoaded = true;
+                if (HiResResults.Count > 0) _currentList = HiResResults.ToList();
+                HiResStatus = HiResResults.Count == 0
+                    ? (HiResScopeIndex == 0 ? "这次没有找到通过校验的 Hi-Res 音源，可切换「真无损」或换关键词" : "这次没有找到通过校验的真无损音源，可换关键词或稍后重试")
+                    : $"找到 {HiResResults.Count} 首 · Hi-Res {hi} 首 · CD 真无损 {cd} 首";
+                return;
+            }
+            HiResStatus = "搜索超时，可以点击「搜索」重试";
+        }
+        catch (ApiUnauthorizedException) { ShowLogin = true; }
+        catch (Exception ex) { HiResStatus = ex.Message; }
+        finally { if (seq == _hiResSeq) HiResBusy = false; }
+    }
+
     private async Task PlayTrackAsync(Track? track)
     {
         if (track is null) return;
         var list = Page switch
         {
             AppPage.Search => SearchResults.ToList(),
+            AppPage.HiRes => HiResResults.ToList(),
             AppPage.Favorites => Favorites.ToList(),
             AppPage.History => History.ToList(),
             _ => _currentList,
@@ -650,6 +728,7 @@ public sealed class MainViewModel : ObservableObject
         var first = Page switch
         {
             AppPage.Search => SearchResults.FirstOrDefault(),
+            AppPage.HiRes => HiResResults.FirstOrDefault(),
             AppPage.Favorites => Favorites.FirstOrDefault(),
             AppPage.History => History.FirstOrDefault(),
             _ => _currentList.FirstOrDefault(),
@@ -1257,6 +1336,7 @@ public sealed class MainViewModel : ObservableObject
         {
             case "discover": Page = AppPage.Discover; break;
             case "search": Page = AppPage.Search; break;
+            case "hires": _ = OpenHiResAsync(); break;
             case "favorites": Page = AppPage.Favorites; break;
             case "history": Page = AppPage.History; LoadHistory(); break;
             case "downloads": Page = AppPage.Downloads; break;

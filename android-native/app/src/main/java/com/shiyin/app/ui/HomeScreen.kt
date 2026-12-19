@@ -80,6 +80,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenDetail: (Route.Detail) -> Unit,
     onSearchKeyword: (String) -> Unit = {},
+    onOpenHiRes: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +196,46 @@ fun HomeScreen(
                 Icon(Icons.Rounded.Search, contentDescription = null, tint = Text4, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("搜索歌曲、歌手", fontSize = 14.sp, color = Text4)
+            }
+        }
+
+        // 高规格在线音乐入口：直达严格文件头校验的 Hi-Res 搜索，不混入普通搜索流程。
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF2B2419))
+                    .clickable { onOpenHiRes() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("HIGH-RES ONLINE", fontSize = 9.sp, color = Color(0xFFE0B46D), fontWeight = FontWeight.Bold)
+                    Text(
+                        "高规格在线音乐",
+                        fontSize = 16.sp,
+                        color = Ink,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                    Text(
+                        "真无损 / Hi-Res · 读取真实音频头校验",
+                        fontSize = 11.sp,
+                        color = Text3,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Text(
+                    "进入 ›",
+                    fontSize = 12.sp,
+                    color = Color(0xFF1B1408),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(Color(0xFFD9A44E), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                )
             }
         }
 

@@ -6,6 +6,7 @@ import TrackList from './components/TrackList.vue'
 import SearchResult from './components/SearchResult.vue'
 import SearchHistory from './components/SearchHistory.vue'
 import DiscoverView from './components/DiscoverView.vue'
+import HiResView from './components/HiResView.vue'
 import DownloadsView from './components/DownloadsView.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -118,7 +119,7 @@ watchEffect(() => {
   if (favs.favorites.value.length) versions.remember(favs.favorites.value)
 })
 
-type View = 'discover' | 'search' | 'playlist' | 'favorite' | 'account' | 'local' | 'downloads' | 'public' | 'library'
+type View = 'discover' | 'search' | 'hires' | 'playlist' | 'favorite' | 'account' | 'local' | 'downloads' | 'public' | 'library'
 /** 记住上次看的页面：刷新不该总是把人丢回发现页 */
 const VIEW_KEY = 'nightdeck.view'
 const LAST_VIEW = localStorage.getItem(VIEW_KEY) as View | null
@@ -135,7 +136,7 @@ const showImport = ref(false)
 /** 从搜索框粘进来的链接，交给导入面板自动填充 */
 const pendingImportUrl = ref('')
 const { push } = useToast()
-const searchFilter = ref<'all' | 'lossless' | 'by-source'>('all')
+const searchFilter = ref<'all' | 'lossless' | 'hires' | 'by-source'>('all')
 const menuRef = ref<InstanceType<typeof ContextMenu> | null>(null)
 
 /** 「添加到歌单」的目标曲目 */
@@ -236,6 +237,7 @@ function toggleQueue() {
 
 const heading = computed(() => {
   if (view.value === 'discover') return '发现音乐'
+  if (view.value === 'hires') return '高规格在线音乐'
   if (view.value === 'account') return '我的账号'
   if (view.value === 'playlist') return account.playlistName.value || '歌单'
   if (view.value === 'favorite') return '我喜欢的音乐'
@@ -248,6 +250,7 @@ const heading = computed(() => {
 
 const subtitle = computed(() => {
   if (view.value === 'discover') return '不需要会员，直接听高音质'
+  if (view.value === 'hires') return '只展示通过文件头校验的真无损 / Hi-Res 在线曲目'
   if (view.value === 'account') return '绑定多个平台，歌单一个入口全收'
   if (view.value === 'playlist') return ''
   if (view.value === 'favorite') return `${favs.count.value} 首`
@@ -528,7 +531,7 @@ const showDownloadQr = computed(() => !isAppShell && !isNarrowView.value)
  *  - 二级页面（歌单、专辑等）右滑 → 返回上一页
  * 这里照做：标签页之间左右切，进了二级页面就退回上一页。
  */
-const TAB_ORDER: View[] = ['discover', 'search', 'favorite', 'downloads', 'account']
+const TAB_ORDER: View[] = ['discover', 'search', 'hires', 'favorite', 'downloads', 'account']
 
 const { handlers: swipeHandlers } = useSwipe((dir) => {
   if (dir !== 'left' && dir !== 'right') return
@@ -812,7 +815,10 @@ onUnmounted(() => {
             @import-url="showImport = true"
             @open-playlist="onOpenFromDiscover"
             @open-public="onOpenPublic"
+            @open-hires="go('hires')"
           />
+
+          <HiResView v-else-if="view === 'hires'" />
 
           <template v-else-if="view === 'search'">
             <SearchHistory v-if="!search.tracks.value.length" @pick="onPickKeyword" />
