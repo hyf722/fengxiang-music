@@ -36,6 +36,7 @@ for _p in (os.path.join(_HERE, '..', 'libs'), os.path.join(_HERE, '..', 'musicdl
 import io
 import re
 import json
+import hashlib
 import time
 import base64
 import random
@@ -71,6 +72,7 @@ _NE_PUBKEY = '010001'
 _NE_NONCE = b'0CoJUm6Qyw8W8jud'
 _NE_IV = b'0102030405060708'
 _NE_ALPHABET = string.ascii_letters + string.digits
+_NE_EAPI_KEY = b'e82ckenh8dichen8'
 
 
 def _ne_aes(text: bytes, key: bytes) -> bytes:
@@ -96,8 +98,25 @@ def netease_weapi(payload: dict) -> dict:
             'encSecKey': _ne_rsa(secret)}
 
 
+def netease_eapi_params(api_path: str, payload: dict) -> str:
+    '''新版客户端 eapi 协议（AES-128-ECB + md5 摘要），返回表单里的 params。
+
+    网易云当前对 weapi 的短信登录返回 8821 风控；新版短信接口要走 eapi：
+    api_path 是接口的 /api/... 逻辑路径（摘要必须用它，不能换成 /eapi/...）。
+    '''
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    text = json.dumps(payload, separators=(',', ':'), ensure_ascii=False)
+    digest = hashlib.md5(f'nobody{api_path}use{text}md5forencrypt'.encode('utf-8')).hexdigest()
+    message = f'{api_path}-36cd479b6b5-{text}-36cd479b6b5-{digest}'.encode('utf-8')
+    padder = padding.PKCS7(128).padder()
+    data = padder.update(message) + padder.finalize()
+    cipher = Cipher(algorithms.AES(_NE_EAPI_KEY), modes.ECB()).encryptor()
+    return (cipher.update(data) + cipher.finalize()).hex().upper()
+
+
 class NeteaseSMSLogin:
-    '''手机验证码登录：扫码被 8821 风控挡住时的可靠通道'''
+    '''手机验证码登录：新版 eapi 短信接口（weapi 旧短信接口也会被 8821 风控）'''
 
     def __init__(self):
         self.session = requests.Session()
@@ -105,14 +124,15 @@ class NeteaseSMSLogin:
             'User-Agent': BROWSER_UA, 'Referer': 'https://music.163.com/',
             'Origin': 'https://music.163.com', 'Content-Type': 'application/x-www-form-urlencoded',
         })
-        self.session.get('https://music.163.com/', timeout=15)
         self.phone = None
         self.cookies = {}
         self.user = None
 
-    def _post(self, path: str, payload: dict) -> dict:
-        resp = self.session.post(f'https://music.163.com{path}?csrf_token=',
-                                 data=netease_weapi(payload), timeout=15)
+    def _post(self, api_path: str, payload: dict) -> dict:
+        url = 'https://music.163.com' + api_path.replace('/api/', '/eapi/', 1)
+        resp = self.session.post(
+            url, data={'params': netease_eapi_params(api_path, payload)},
+            headers={'Cookie': 'os=pc; appver=2.9.7'}, timeout=15)
         try:
             return resp.json()
         except Exception:
@@ -123,11 +143,14 @@ class NeteaseSMSLogin:
         if len(phone) != 11 or not phone.startswith('1'):
             return {'state': 'failed', 'message': '手机号格式不对，要 11 位大陆号码'}
         self.phone = phone
-        data = self._post('/weapi/sms/captcha/sent', {'cellphone': phone, 'ctcode': '86'})
+        data = self._post('/api/middle/captcha/sent/v1', {
+            'ctcode': '86', 'secrete': 'music_middleuser_pclogin',
+            'cellphone': phone, 'scene': '0',
+        })
         code = data.get('code')
         if code == 200:
             return {'state': 'sent', 'message': '验证码已发送，注意查收短信'}
-        msg = data.get('message') or '发送失败'
+        msg = data.get('message') or data.get('msg') or f'发送失败（{code}）'
         # 这几种是频率限制，说清楚用户才知道该怎么办
         if '超过限制' in msg or '间隔' in msg:
             return {'state': 'failed', 'message': f'发送太频繁：{msg}，等一会儿再试'}
@@ -138,11 +161,13 @@ class NeteaseSMSLogin:
         captcha = re.sub(r'\D', '', captcha or '')
         if not phone or not captcha:
             return {'state': 'failed', 'message': '手机号和验证码都要填'}
-        data = self._post('/weapi/login/cellphone',
-                          {'phone': phone, 'countrycode': '86', 'captcha': captcha,
-                           'rememberLogin': 'true'})
+        data = self._post('/api/w/login/cellphone', {
+            'type': '1', 'https': 'true', 'phone': phone, 'countrycode': '86',
+            'captcha': captcha, 'remember': 'true', 'secureCaptcha': '',
+        })
         if data.get('code') != 200:
-            return {'state': 'failed', 'message': data.get('message') or f'登录失败（{data.get("code")}）'}
+            return {'state': 'failed',
+                    'message': data.get('message') or data.get('msg') or f'登录失败（{data.get("code")}）'}
         self.cookies = {c.name: c.value for c in self.session.cookies}
         self.user = {'nickname': (data.get('profile') or {}).get('nickname'),
                      'user_id': (data.get('profile') or {}).get('userId')}
