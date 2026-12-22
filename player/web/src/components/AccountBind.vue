@@ -271,7 +271,7 @@ async function startBind(provider: Provider) {
   height: 196px;
   margin: 0 auto;
   border-radius: var(--radius);
-  background: var(--bg-panel);
+  background: #fff;
   display: grid;
   place-items: center;
   overflow: hidden;

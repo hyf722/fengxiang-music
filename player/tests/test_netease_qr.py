@@ -96,6 +96,12 @@ class NeteaseQrTests(unittest.TestCase):
         self.assertEqual(result['cookies'].get('MUSIC_U'), 'fake-music-u')
         self.assertEqual(result['user']['nickname'], '测试用户')
 
+    def test_render_qr_svg_has_white_background(self):
+        data = auth.render_qr('https://music.163.com/test')
+        self.assertTrue(data.startswith('data:image/svg+xml;base64,'))
+        svg = base64.b64decode(data.split(',', 1)[1])
+        self.assertIn(b'fill="#ffffff"', svg)
+
 
 if __name__ == '__main__':
     unittest.main()

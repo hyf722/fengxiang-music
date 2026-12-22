@@ -340,7 +340,13 @@ def render_qr(text: str) -> str:
         img = qrcode.make(text, image_factory=SvgPathImage)
         buf = io.BytesIO()
         img.save(buf)
-        return 'data:image/svg+xml;base64,' + base64.b64encode(buf.getvalue()).decode()
+        svg = buf.getvalue()
+        # SVG 默认只有透明底的黑色码点，放在暗色弹窗里几乎不可扫；显式垫白底。
+        svg_open = svg.find(b'<svg')
+        svg_gt = svg.find(b'>', svg_open)
+        if svg_gt >= 0:
+            svg = svg[:svg_gt + 1] + b'<rect width="100%" height="100%" fill="#ffffff"/>' + svg[svg_gt + 1:]
+        return 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode()
     except Exception:
         try:
             buf = io.BytesIO()
