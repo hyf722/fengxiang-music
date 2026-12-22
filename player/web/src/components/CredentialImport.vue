@@ -25,8 +25,7 @@ const PROVIDER_FIELDS: Record<string, { key: string; hint: string; desc: string 
     { key: 'x_medusa', hint: 'X-Medusa', desc: '请求头签名' },
   ],
   netease: [
-    { key: 'MUSIC_U', hint: 'MUSIC_U', desc: '登录态主 cookie' },
-    { key: '__csrf', hint: '__csrf', desc: '防跨站校验' },
+    { key: 'MUSIC_U', hint: 'MUSIC_U', desc: '只复制这一个值即可，后端自动验证' },
   ],
   wechat: [
     { key: 'uin', hint: 'uin', desc: 'QQ 号' },
@@ -53,7 +52,7 @@ const GUIDE: Record<string, string> = {
     '请用抓包工具（Reqable / mitmproxy / Charles）抓汽水 App 里任意一次搜索请求，' +
     '把请求头里的 X-Helios、X-Medusa 和 URL 里的 iid、device_id 贴进来，四项缺一不可。' +
     '凭证会过期（通常几天到几周），搜索开始返回 0 条时重新抓一次即可。',
-  netease: '浏览器打开 music.163.com 登录后，F12 → Application → Cookies，复制 MUSIC_U 和 __csrf 两行即可。',
+  netease: '浏览器打开 music.163.com 并登录 → F12 → Application（应用）→ Cookies → https://music.163.com → 复制 MUSIC_U 的值，直接贴到下面即可（会自动验证）。也支持粘贴整段 Cookie。',
   wechat: '浏览器打开 y.qq.com 用微信登录后，F12 → Application → Cookies，复制 uin 和 qm_keyst。',
   qq: '浏览器打开 y.qq.com 登录后，F12 → Application → Cookies，复制 uin 和 qm_keyst。',
   bilibili: '浏览器打开 bilibili.com 登录后，F12 → Application → Cookies，复制 SESSDATA 和 bili_jct。',
@@ -64,9 +63,10 @@ function parse(raw: string): Record<string, string> {
   const out: Record<string, string> = {}
   const trimmed = raw.trim()
   if (!trimmed) return out
+  const text = trimmed.replace(/^(?:cookie|set-cookie)\s*:\s*/i, '')
 
   // 先试 JSON
-  if (trimmed.startsWith('{')) {
+  if (text.startsWith('{')) {
     try {
       const walk = (obj: unknown) => {
         if (!obj || typeof obj !== 'object') return
@@ -75,7 +75,7 @@ function parse(raw: string): Record<string, string> {
           else if (v !== null && v !== undefined && String(v).trim()) out[k.trim()] = String(v).trim()
         }
       }
-      walk(JSON.parse(trimmed))
+      walk(JSON.parse(text))
       return out
     } catch {
       /* 不是合法 JSON，继续按文本解析 */
@@ -83,13 +83,17 @@ function parse(raw: string): Record<string, string> {
   }
 
   // cookie 串 / key=value 行
-  for (const part of trimmed.split(/[;\n&]/)) {
+  for (const part of text.split(/[;\n&]/)) {
     const s = part.trim()
     if (!s.includes('=')) continue
     const i = s.indexOf('=')
     const k = s.slice(0, i).trim().replace(/^[-–—\s]+/, '')
     const v = s.slice(i + 1).trim().replace(/^["']|["']$/g, '')
     if (k && v) out[k] = v
+  }
+  // 最简用法：只复制了 MUSIC_U 的值，没有 key=value
+  if (!Object.keys(out).length && props.provider === 'netease' && /^[A-Za-z0-9_%+./=-]{20,}$/.test(trimmed)) {
+    out.MUSIC_U = trimmed
   }
   return out
 }
@@ -112,7 +116,8 @@ async function submit() {
         push(`凭证已保存，但不可用：${test.message}`, true)
       }
     } else {
-      push(`已导入 ${props.label}：识别到 ${res.fields?.join(', ') || '凭证'}`)
+      const nickname = (res as { user?: { nickname?: string } }).user?.nickname
+      push(nickname ? `已绑定 ${props.label}：${nickname}` : (res.message || `已导入 ${props.label}`))
     }
     await emit('imported')
     // 不可用就留着面板，方便直接改
@@ -121,7 +126,8 @@ async function submit() {
       text.value = ''
     }
   } catch (err) {
-    push(`导入失败：${(err as Error).message}`, true)
+    const msg = (err as Error).message.replace(/^(ValueError|RuntimeError):\s*/, '')
+    push(`绑定失败：${msg}`, true)
   } finally {
     busy.value = false
   }
@@ -134,7 +140,7 @@ async function submit() {
       <div v-if="open" class="mask" @click.self="open = false">
         <div class="dialog">
           <header class="dialog__head">
-            <span class="dialog__title">导入 {{ label }} 凭证</span>
+            <span class="dialog__title">绑定 {{ label }}（Cookie）</span>
             <button class="icon-btn" @click="open = false"><AppIcon name="close" :size="16" /></button>
           </header>
 
@@ -154,16 +160,16 @@ async function submit() {
             class="input"
             rows="7"
             spellcheck="false"
-            placeholder='支持三种粘法：
-1) 直接贴 cookie，逐行 key=value
-2) 贴 JSON，例如 {"MUSIC_U":"...","__csrf":"..."}
-3) 整段 cookie 字符串（a=b; c=d）'
+            placeholder='最简单：只粘贴 MUSIC_U 的值
+也支持：
+1) Cookie 整行（MUSIC_U=...; __csrf=...）
+2) JSON 或逐行 key=value'
           ></textarea>
 
           <footer class="dialog__foot">
             <button class="btn btn--sm" @click="open = false">取消</button>
             <button class="btn btn--sm btn--primary" :disabled="busy || !text.trim()" @click="submit">
-              {{ busy ? '导入中…' : '导入' }}
+              {{ busy ? '验证中…' : '验证并绑定' }}
             </button>
           </footer>
         </div>

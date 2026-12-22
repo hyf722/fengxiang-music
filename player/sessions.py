@@ -215,6 +215,20 @@ def import_credential(uid: str, provider: str, payload: dict) -> dict:
                 k, v = part.split('=', 1)
                 flat[k.strip()] = v.strip()
 
+    if provider == 'netease':
+        # 只认 MUSIC_U 即可；__csrf 可选。先向后端验证，再保存，避免假绑定。
+        music_u = next((v for k, v in flat.items() if k.upper() == 'MUSIC_U' and v), '')
+        if not music_u:
+            raise ValueError('没有识别到 MUSIC_U：粘贴包含 MUSIC_U=... 的整段 Cookie，或只粘贴它的值')
+        csrf = next((v for k, v in flat.items() if k.upper() == '__CSRF' and v), '')
+        cookies = {'MUSIC_U': music_u}
+        if csrf:
+            cookies['__csrf'] = csrf
+        user = auth.netease_account(cookies)
+        save_session(uid, provider, cookies, user)
+        return {'provider': provider, 'state': 'success', 'user': user,
+                'fields': sorted(cookies), 'message': f'已绑定网易云：{user.get("nickname") or "已登录"}'}
+
     if provider == 'soda':
         needed = {'iid', 'device_id', 'x_helios', 'x_medusa'}
         got = {k for k in needed if flat.get(k)}

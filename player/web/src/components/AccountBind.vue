@@ -161,7 +161,7 @@ async function startBind(provider: Provider) {
               <p v-if="accounts.smsMessage.value" class="sms__msg">{{ accounts.smsMessage.value }}</p>
               <p class="sms__note">
                 网易云登录风控升级：扫码与第三方短信登录均可能返回 8821 / 10004。
-                若短信登录失败，请点下方「改用 Cookie 绑定」，在 music.163.com 官网登录后复制 Cookie，最稳。
+                若短信登录失败，请点下方「改用 Cookie 绑定」：在 music.163.com 官网登录后，只需复制 MUSIC_U 的值粘贴即可，系统会自动验证。
               </p>
             </div>
 

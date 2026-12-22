@@ -493,6 +493,23 @@ class NeteaseQRLogin:
 # ---------------------------------------------------------------------------
 # playlists
 # ---------------------------------------------------------------------------
+def netease_account(cookies: dict) -> dict:
+    '''用一份网易云 Cookie 读取账号资料；MUSIC_U 无效时明确失败（供 Cookie 绑定校验）。'''
+    s = requests.Session()
+    s.headers.update({'User-Agent': BROWSER_UA, 'Referer': 'https://music.163.com/'})
+    s.cookies.update(cookies or {})
+    try:
+        r = s.get('https://music.163.com/api/nuser/account/get', timeout=15)
+        data = r.json() or {}
+    except Exception as err:
+        raise RuntimeError(f'请求网易云失败：{type(err).__name__}') from err
+    p = data.get('profile') or {}
+    if not p.get('userId'):
+        raise ValueError('Cookie 无效或已过期，需要包含有效的 MUSIC_U')
+    return {'nickname': p.get('nickname') or '', 'user_id': p.get('userId'),
+            'avatar': p.get('avatarUrl') or ''}
+
+
 def netease_playlists(cookies: dict) -> list:
     if not cookies:
         return []
