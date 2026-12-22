@@ -330,15 +330,24 @@ def wechat_authorize_url(surl: str | None = None) -> str:
 
 
 def render_qr(text: str) -> str:
-    '''any URL -> scannable PNG data-uri (empty string when the qrcode package is missing)'''
+    '''any URL -> scannable SVG data-uri (纯标准库，不需要 Pillow；生产 venv 也没有 PIL)'''
     try:
         import qrcode
     except ImportError:
         return ''
-    img = qrcode.make(text)
-    buf = io.BytesIO()
-    img.save(buf, format='PNG')
-    return _data_uri(buf.getvalue())
+    try:
+        from qrcode.image.svg import SvgPathImage
+        img = qrcode.make(text, image_factory=SvgPathImage)
+        buf = io.BytesIO()
+        img.save(buf)
+        return 'data:image/svg+xml;base64,' + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        try:
+            buf = io.BytesIO()
+            qrcode.make(text).save(buf, format='PNG')
+            return _data_uri(buf.getvalue())
+        except Exception:
+            return ''
 
 
 def wechat_code_to_credential(code: str) -> dict:
@@ -445,38 +454,68 @@ class QQMusicWeChatLogin:
 # NetEase QR
 # ---------------------------------------------------------------------------
 class NeteaseQRLogin:
+    '''网易云扫码登录：新版官方 Web 扫码协议（weapi + chainId），避免旧接口的 8821 风控。'''
+
+    UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 '
+          '(KHTML, like Gecko) NeteaseMusicDesktop/2.3.17.1034')
+
     def __init__(self):
         self.session = requests.Session()
-        self.session.headers.update({'User-Agent': BROWSER_UA, 'Referer': 'https://music.163.com/'})
+        self.session.headers.update({
+            'User-Agent': self.UA, 'Referer': 'https://music.163.com/',
+            'Origin': 'https://music.163.com', 'Accept': '*/*',
+            'Accept-Language': 'zh-CN,zh-Hans;q=0.9',
+        })
         self.key = None
+        self.chain_id = ''
         self.state = 'init'
         self.cookies = {}
         self.user = None
+        # 网易云网页端标识 Cookie：缺少这些字段时新版扫码接口会判成异常客户端。
+        ts = int(time.time() * 1000)
+        nuid = os.urandom(16).hex()
+        wnid = ''.join(random.choice(string.ascii_lowercase) for _ in range(6))
+        for name, value in (
+            ('__remember_me', 'true'), ('_ntes_nuid', nuid),
+            ('_ntes_nnid', f'{nuid}%2C{ts}'),
+            ('WNMCID', f'{wnid}.{ts}.01.0'), ('WEVNSM', '1.0.0'),
+            ('_iuqxldmzr_', '33'), ('ntes_kaola_ad', '1'),
+        ):
+            self.session.cookies.set(name, value, domain='music.163.com', path='/')
 
     def qr(self) -> dict:
-        resp = self.session.get('https://music.163.com/api/login/qrcode/unikey', params={'type': 1}, timeout=15)
-        resp.raise_for_status()
-        self.key = resp.json()['unikey']
+        resp = self.session.post('https://music.163.com/weapi/login/qrcode/unikey?csrf_token=',
+                                 data=netease_weapi({'type': 1, 'noCheckToken': True}), timeout=15)
+        data = resp.json() or {}
+        self.key = data.get('unikey')
+        if not self.key:
+            raise RuntimeError(data.get('message') or data.get('msg') or f'网易云未返回扫码 key（{data.get("code")}）')
         self.state = 'waiting'
-        url = f'https://music.163.com/login?codekey={self.key}'
+        self.chain_id = f'v1_unknown-{random.randint(100000, 999999)}_web_login_{int(time.time() * 1000)}'
+        url = (f'https://music.163.com/st/platform/scanlogin?codekey={self.key}'
+               f'&chainId={self.chain_id}&hdw_device=web&hdw_appid=web&hitExp=1')
         return {'provider': 'netease', 'state': self.state, 'qr': url, 'image': render_qr(url)}
 
     def poll(self) -> dict:
         if not self.key:
             return {'provider': 'netease', 'state': 'expired', 'message': 'no key'}
-        resp = self.session.get('https://music.163.com/api/login/qrcode/client/login',
-                                params={'key': self.key, 'type': 1}, timeout=15)
-        data = resp.json()
+        resp = self.session.post('https://music.163.com/weapi/login/qrcode/client/login?csrf_token=',
+                                 data=netease_weapi({'key': self.key, 'type': 1,
+                                                     'noCheckToken': True, 'chainId': self.chain_id}),
+                                 headers={'X-Login-Chain-Id': self.chain_id, 'X-Loginmethod': 'QrCode'},
+                                 timeout=15)
+        data = resp.json() or {}
         code = data.get('code')
         self.state = NETEASE_STATE.get(code, 'unknown')
         if self.state == 'success':
             self.cookies = {c.name: c.value for c in self.session.cookies}
-            self.user = self._profile()
+            self.user = self._profile() or {
+                'nickname': data.get('nickname') or '', 'user_id': data.get('userId') or ''}
         out = {'provider': 'netease', 'state': self.state, 'code': code,
                'cookies': self.cookies if self.state == 'success' else {}, 'user': self.user}
         # 8821：网易云服务端风控，扫码这条路走不通，必须明确告诉用户换方式
         if code == 8821:
-            out['message'] = '网易云拒绝了这次扫码授权（8821 风控），扫码通道目前不可用，请改用手机验证码或 Cookie'
+            out['message'] = '网易云拒绝了这次扫码授权（8821 风控），请重新出码；如持续失败可稍后再试或改用 Cookie 绑定'
         elif self.state == 'unknown':
             out['message'] = data.get('message') or f'网易云返回了未知状态（{code}）'
         return out

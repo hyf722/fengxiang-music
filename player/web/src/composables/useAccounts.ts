@@ -21,7 +21,7 @@ export interface AccountItem {
 
 export const PROVIDER_META: Record<Provider, { label: string; app: string; hint: string; color: string }> = {
   wechat: { label: '微信', app: '微信', hint: '扫完在手机上点「确认登录」', color: '#3fb84a' },
-  netease: { label: '网易云', app: '网易云音乐 App', hint: '打开网易云 App → 右上角扫一扫', color: '#ec4141' },
+  netease: { label: '网易云', app: '网易云音乐 App', hint: '打开网易云音乐 App → 扫一扫 → 手机确认，自动登录', color: '#ec4141' },
   bilibili: { label: 'B站', app: '哔哩哔哩 App', hint: '打开 B站 App → 我的 → 扫一扫', color: '#fb7299' },
   soda: { label: '汽水', app: '汽水音乐 App', hint: '复制歌单链接粘进来即可，不需要登录', color: '#00d5c8' },
   qq: { label: 'QQ音乐', app: 'QQ音乐 App', hint: 'QQ 通道不稳定，建议用微信', color: '#31c27c' },
@@ -44,12 +44,12 @@ const elapsed = shallowRef(0)
 /** 最近一次轮询的原始返回，出问题时有据可查 */
 const lastRaw = shallowRef('')
 let timer: number | undefined
-let tick = 0
+let pollSeq = 0
 
 function stopPoll() {
-  if (timer) window.clearInterval(timer)
+  pollSeq += 1
+  if (timer) window.clearTimeout(timer)
   timer = undefined
-  tick = 0
 }
 
 const HINTS: Record<LoginState, string> = {
@@ -62,7 +62,7 @@ const HINTS: Record<LoginState, string> = {
   failed: '登录失败，可以再试一次',
   unsupported: '这个平台不支持扫码，请用下面的 Cookie 绑定',
   error: '出错了，可以再试一次',
-  blocked: '网易云拒绝了这次扫码授权（8821 风控），扫码通道不可用，请改用手机验证码或 Cookie',
+  blocked: '网易云拒绝了这次扫码授权（8821 风控），请重新出码；如持续失败可稍后用下方「粘贴 Cookie（备用）」',
 }
 
 export function useAccounts() {
@@ -84,6 +84,7 @@ export function useAccounts() {
   async function start(provider: Provider, onSuccess?: () => void) {
     stopPoll()
     account_reset()
+    const seq = ++pollSeq
     active.value = provider
     state.value = 'waiting'
     elapsed.value = 0
@@ -92,53 +93,60 @@ export function useAccounts() {
       const res = await api.startLogin(provider)
       if (res.error) throw new Error(res.error)
       qrImage.value = res.image || ''
-      timer = window.setInterval(async () => {
+      const poll = async () => {
+        if (seq !== pollSeq) return
+        let keepPolling = true
         elapsed.value += 1
         try {
           const st = await api.pollLogin(provider)
+          if (seq !== pollSeq) return
           lastRaw.value = JSON.stringify(st).slice(0, 200)
           const s = (st.state || 'error') as LoginState
           if (s === 'waiting') {
-            // 保持 waiting，但换成「等待扫码」这种明确说法
             state.value = 'waiting'
             message.value = `等待扫码…已等待 ${elapsed.value} 秒`
-            return
-          }
-          state.value = s
-          message.value = st.message || HINTS[s] || '未知状态'
-          if (s === 'scanned') {
-            message.value = HINTS.scanned
-            useToast().push('已扫码，请在手机上确认登录')
-          }
-          if (s === 'success') {
-            stopPoll()
-            message.value = HINTS.success
-            useToast().push(`${PROVIDER_META[provider].label} 绑定成功`)
-            await refresh()
-            onSuccess?.()
-            // 成功后自动关掉，不用再手点
-            window.setTimeout(() => {
-              if (state.value === 'success') cancel()
-            }, 1200)
-            return
-          }
-          // 8821 风控：扫码这条路走不通了，停止轮询并明确引导
-          if (s === 'blocked') {
-            stopPoll()
-            message.value = st.message || HINTS.blocked
-            useToast().push('网易云扫码被风控拒绝，请改用手机验证码', true)
-            return
-          }
-          if (s === 'expired' || s === 'denied' || s === 'failed' || s === 'unsupported' || s === 'error') {
-            stopPoll()
-            message.value = st.message || HINTS[s]
+          } else {
+            state.value = s
+            message.value = st.message || HINTS[s] || '未知状态'
+            if (s === 'scanned') {
+              message.value = HINTS.scanned
+              useToast().push('已扫码，请在手机上确认登录')
+            }
+            if (s === 'success') {
+              stopPoll()
+              message.value = HINTS.success
+              useToast().push(`${PROVIDER_META[provider].label} 绑定成功`)
+              await refresh()
+              onSuccess?.()
+              window.setTimeout(() => {
+                if (state.value === 'success') cancel()
+              }, 1200)
+              return
+            }
+            if (s === 'blocked') {
+              stopPoll()
+              message.value = st.message || HINTS.blocked
+              useToast().push('网易云扫码被风控拒绝，请重新出码', true)
+              return
+            }
+            if (s === 'expired' || s === 'denied' || s === 'failed' || s === 'unsupported' || s === 'error') {
+              stopPoll()
+              message.value = st.message || HINTS[s]
+              keepPolling = false
+            }
           }
         } catch (err) {
           stopPoll()
           state.value = 'failed'
           message.value = `轮询出错：${(err as Error).message}`
+          return
         }
-      }, 1000)
+        // 2~3 秒随机抖动，和官网节奏一致，避免高频轮询触发风控
+        if (keepPolling && seq === pollSeq) {
+          timer = window.setTimeout(poll, 2000 + Math.floor(Math.random() * 1000))
+        }
+      }
+      timer = window.setTimeout(poll, 1800)
     } catch (err) {
       state.value = 'failed'
       message.value = `出码失败：${(err as Error).message}`

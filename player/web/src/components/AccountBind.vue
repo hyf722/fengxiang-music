@@ -27,16 +27,6 @@ const stepIndex = computed(() => {
   return 0
 })
 
-/** 网易云的两种登录方式 */
-const mode = ref<'qr' | 'sms'>('qr')
-const phone = ref('')
-const smsCode = ref('')
-
-async function submitSms() {
-  if (!phone.value || !smsCode.value) return
-  await accounts.verifySms(phone.value, smsCode.value, () => emit('bound', 'netease'))
-}
-
 /** 汽水不需要凭证，走分享链接；其它平台扫码失败时用 Cookie 兜底 */
 const manualOpen = ref(false)
 const manualProvider = ref<string>('netease')
@@ -51,9 +41,6 @@ function openManual(provider: string, label: string) {
 onMounted(() => accounts.refresh())
 
 async function startBind(provider: Provider) {
-  mode.value = 'qr'
-  phone.value = ''
-  smsCode.value = ''
   await accounts.start(provider, () => emit('bound', provider))
 }
 </script>
@@ -130,43 +117,7 @@ async function startBind(provider: Provider) {
 
             <div class="dialog__title">绑定 {{ PROVIDER_META[accounts.active.value].label }}</div>
 
-            <!-- 网易云扫码被风控（8821），给一个验证码通道 -->
-            <div v-if="accounts.active.value === 'netease'" class="tabs">
-              <button class="tabs__item" :class="{ 'tabs__item--on': mode === 'qr' }" @click="mode = 'qr'">
-                扫码登录
-              </button>
-              <button class="tabs__item" :class="{ 'tabs__item--on': mode === 'sms' }" @click="mode = 'sms'">
-                手机验证码
-              </button>
-            </div>
-
-            <!-- 短信验证码表单 -->
-            <div v-if="accounts.active.value === 'netease' && mode === 'sms'" class="sms">
-              <input v-model="phone" class="sms__input" type="tel" maxlength="11" placeholder="手机号" />
-              <div class="sms__row">
-                <input v-model="smsCode" class="sms__input" type="tel" maxlength="6" placeholder="短信验证码"
-                       @keydown.enter="submitSms" />
-                <button
-                  class="btn btn--sm"
-                  :disabled="accounts.smsSending.value || accounts.smsCountdown.value > 0 || phone.length < 11"
-                  @click="accounts.sendSms(phone)"
-                >
-                  {{ accounts.smsCountdown.value > 0 ? `${accounts.smsCountdown.value}s` : '发送验证码' }}
-                </button>
-              </div>
-              <button class="btn btn--sm btn--primary sms__submit" :disabled="accounts.smsSending.value || !phone || !smsCode"
-                      @click="submitSms">
-                登录
-              </button>
-              <p v-if="accounts.smsMessage.value" class="sms__msg">{{ accounts.smsMessage.value }}</p>
-              <p class="sms__note">
-                网易云登录风控升级：扫码与第三方短信登录均可能返回 8821 / 10004。
-                若短信登录失败，请点下方「改用 Cookie 绑定」：在 music.163.com 官网登录后，只需复制 MUSIC_U 的值粘贴即可，系统会自动验证。
-              </p>
-            </div>
-
-            <template v-else>
-              <!-- 三段式状态条：等待扫码 → 手机确认 → 完成 -->
+            <!-- 三段式状态条：等待扫码 → 手机确认 → 完成 -->
               <ol class="steps">
                 <li
                   v-for="(st, i) in STEPS"
@@ -203,26 +154,18 @@ async function startBind(provider: Provider) {
                 </div>
               </div>
 
-              <p class="dialog__foot">用 {{ PROVIDER_META[accounts.active.value].app }} 扫描</p>
-            </template>
+            <p class="dialog__foot">用 {{ PROVIDER_META[accounts.active.value].app }} 扫描</p>
 
             <div class="dialog__actions">
               <button
-                v-if="mode === 'qr' && ['expired', 'failed', 'denied', 'unsupported', 'error', 'blocked'].includes(accounts.state.value)"
+                v-if="['expired', 'failed', 'denied', 'unsupported', 'error', 'blocked'].includes(accounts.state.value)"
                 class="btn btn--sm btn--primary"
                 @click="startBind(accounts.active.value as Provider)"
               >
                 重新出码
               </button>
-              <button
-                v-if="accounts.active.value === 'netease' && mode === 'qr'"
-                class="btn btn--sm"
-                @click="mode = 'sms'"
-              >
-                改用手机验证码
-              </button>
               <button class="btn btn--sm" @click="openManual(accounts.active.value!, PROVIDER_META[accounts.active.value!].label)">
-                改用 Cookie 绑定
+                粘贴 Cookie（备用）
               </button>
             </div>
 
