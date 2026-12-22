@@ -159,7 +159,10 @@ async function startBind(provider: Provider) {
                 登录
               </button>
               <p v-if="accounts.smsMessage.value" class="sms__msg">{{ accounts.smsMessage.value }}</p>
-              <p class="sms__note">网易云对扫码登录有风控（8821），验证码是更稳的方式。</p>
+              <p class="sms__note">
+                网易云登录风控升级：扫码与第三方短信登录均可能返回 8821 / 10004。
+                若短信登录失败，请点下方「改用 Cookie 绑定」，在 music.163.com 官网登录后复制 Cookie，最稳。
+              </p>
             </div>
 
             <template v-else>
